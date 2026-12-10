@@ -7,6 +7,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::fontdb::Database;
 use resvg::usvg::{FontdbResolver, Options, Resolvers, Tree};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::{canonical_combining_class, is_combining_mark};
 
 use crate::bitmap::Bitmap;
 use crate::pixel::{self, Grid};
@@ -20,6 +22,8 @@ const CAP_ROWS: u32 = 7;
 const LINE_ROWS: u32 = 10;
 /// Pixel columns between glyphs.
 const GLYPH_GAP: u32 = 1;
+/// Blank pixel rows between a letter and an accent above it.
+const MARK_GAP: i32 = 1;
 
 /// A loaded font.
 pub enum Font {
@@ -202,6 +206,15 @@ fn pixel_font(text: &str) -> Result<Font> {
     Ok(Font::Pixel(glyphs))
 }
 
+/// A pixel font glyph at one dot per pixel.
+struct Glyph {
+    /// The glyph. Its width is how far the pen moves, before the gap.
+    bitmap: Bitmap,
+    /// Row of the bitmap's top edge, counted from the top of a capital letter.
+    /// Negative when an accent rises above it.
+    top: i32,
+}
+
 /// Renders text with a pixel font, one line per `\n`, each line centered.
 ///
 /// # Arguments
@@ -214,34 +227,140 @@ fn pixel_font(text: &str) -> Result<Font> {
 ///
 /// If a character is missing from the font or nothing would print.
 fn render_pixel(glyphs: &HashMap<char, Grid>, text: &str, dots: u32) -> Result<Bitmap> {
-    let mut lines = Vec::new();
+    // Each line with how many rows its accents rise above the capitals.
+    let mut lines: Vec<(Bitmap, u32)> = Vec::new();
     for line in text.split('\n') {
-        let grids: Vec<&Grid> = line
-            .chars()
-            .map(|c| {
-                glyphs
-                    .get(&c)
-                    .ok_or_else(|| anyhow!("{c:?} is not in the pixel font"))
-            })
+        let line: Vec<Glyph> = clusters(line)
+            .iter()
+            .map(|c| glyph(glyphs, c))
             .collect::<Result<_>>()?;
-        let width: u32 = grids.iter().map(|g| g.width + GLYPH_GAP).sum();
-        let height = grids.iter().map(|g| g.height).max().unwrap_or(0);
-        let mut bm = Bitmap::new(width.saturating_sub(GLYPH_GAP), height);
+        let ascent = line.iter().map(|g| -g.top).max().unwrap_or(0).max(0);
+        let depth = line
+            .iter()
+            .map(|g| g.top + g.bitmap.height as i32)
+            .max()
+            .unwrap_or(0)
+            .max(0);
+        let width: u32 = line.iter().map(|g| g.bitmap.width + GLYPH_GAP).sum();
+        let mut bm = Bitmap::new(width.saturating_sub(GLYPH_GAP), (ascent + depth) as u32);
         let mut x = 0;
-        for g in grids {
-            bm.draw(&g.render(1), x as i64, 0);
-            x += g.width + GLYPH_GAP;
+        for g in &line {
+            bm.draw(&g.bitmap, x as i64, (ascent + g.top) as i64);
+            x += g.bitmap.width + GLYPH_GAP;
         }
-        lines.push(bm);
+        lines.push((bm, ascent as u32));
     }
-    let width = lines.iter().map(|l| l.width).max().unwrap_or(0);
-    let last = lines.last().map_or(0, |l| l.height);
-    let mut block = Bitmap::new(width, (lines.len() as u32 - 1) * LINE_ROWS + last);
-    for (i, line) in lines.iter().enumerate() {
+    // Capitals of each line start LINE_ROWS below the last, plus room for its accents.
+    let mut tops = Vec::new();
+    let mut cap = 0;
+    for (i, (_, ascent)) in lines.iter().enumerate() {
+        if i > 0 {
+            cap += LINE_ROWS;
+        }
+        cap += ascent;
+        tops.push(cap - ascent);
+    }
+    let width = lines.iter().map(|(l, _)| l.width).max().unwrap_or(0);
+    let height = tops.last().unwrap_or(&0) + lines.last().map_or(0, |(l, _)| l.height);
+    let mut block = Bitmap::new(width, height);
+    for ((line, _), top) in lines.iter().zip(tops) {
         let x = (width - line.width) / 2;
-        block.draw(line, x as i64, (i as u32 * LINE_ROWS) as i64);
+        block.draw(line, x as i64, top as i64);
     }
     trim(&block.scale(dots)).ok_or_else(|| anyhow!("{text:?} has nothing to print"))
+}
+
+/// Splits text into characters, each with the combining marks that follow it.
+///
+/// # Arguments
+///
+/// * `text` - The text.
+fn clusters(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in text.nfd() {
+        match out.last_mut() {
+            Some(last) if is_combining_mark(c) => last.push(c),
+            _ => out.push(c.to_string()),
+        }
+    }
+    out
+}
+
+/// Finds the glyph for a character and its marks, or builds it from the font's marks.
+///
+/// # Arguments
+///
+/// * `glyphs` - The font.
+/// * `cluster` - A character followed by its combining marks, decomposed.
+///
+/// # Errors
+///
+/// If the font has neither the character nor its base letter and every mark.
+fn glyph(glyphs: &HashMap<char, Grid>, cluster: &str) -> Result<Glyph> {
+    let composed: String = cluster.nfc().collect();
+    let mut chars = composed.chars();
+    if let (Some(c), None) = (chars.next(), chars.next())
+        && let Some(grid) = glyphs.get(&c)
+    {
+        return Ok(Glyph {
+            bitmap: grid.render(1),
+            top: 0,
+        });
+    }
+    let missing = || anyhow!("{composed:?} is not in the pixel font");
+    let mut chars = cluster.chars();
+    let mut base = chars.next().ok_or_else(missing)?;
+    let marks: Vec<char> = chars.collect();
+    if base == 'i' && marks.iter().any(|&m| !is_below(m)) && glyphs.contains_key(&'ı') {
+        base = 'ı';
+    }
+    let base = glyphs.get(&base).ok_or_else(missing)?;
+    let base_bm = base.render(1);
+    let (_, ink_top, _, ink_h) = base_bm.ink_box().unwrap_or((0, 0, 0, 0));
+    let mut top = ink_top as i32;
+    let mut bottom = (ink_top + ink_h) as i32;
+    // The glyph's extent: the base's full cell plus each mark's ink.
+    let (mut x0, mut y0, mut x1, mut y1) = (0, 0, base.width as i32, base.height as i32);
+    let mut placed = Vec::new();
+    for m in marks {
+        let grid = glyphs.get(&m).ok_or_else(missing)?;
+        let bm = grid.render(1);
+        let Some((ix, iy, iw, ih)) = bm.ink_box() else {
+            continue;
+        };
+        let x = (base.width as i32 - grid.width as i32) / 2;
+        let ink_y = if is_below(m) {
+            bottom += ih as i32;
+            bottom - ih as i32
+        } else {
+            top -= MARK_GAP + ih as i32;
+            top
+        };
+        let y = ink_y - iy as i32;
+        x0 = x0.min(x + ix as i32);
+        x1 = x1.max(x + (ix + iw) as i32);
+        y0 = y0.min(ink_y);
+        y1 = y1.max(ink_y + ih as i32);
+        placed.push((bm, x, y));
+    }
+    let mut bitmap = Bitmap::new((x1 - x0) as u32, (y1 - y0) as u32);
+    bitmap.draw(&base_bm, -x0 as i64, -y0 as i64);
+    for (bm, x, y) in placed {
+        bitmap.draw(&bm, (x - x0) as i64, (y - y0) as i64);
+    }
+    Ok(Glyph { bitmap, top: y0 })
+}
+
+/// Whether a combining mark goes under its letter, like a cedilla.
+///
+/// # Arguments
+///
+/// * `mark` - The combining mark.
+fn is_below(mark: char) -> bool {
+    matches!(
+        canonical_combining_class(mark),
+        200 | 202 | 218 | 220 | 222 | 233
+    )
 }
 
 /// Returns the bitmap cropped to its ink, or None if it is blank.
@@ -304,6 +423,49 @@ mod tests {
     #[test]
     fn missing_glyph_is_an_error() {
         let font = Font::load("pixel", Path::new("")).unwrap();
-        assert!(font.render("é", 7).is_err());
+        assert!(font.render("€", 7).is_err());
+    }
+
+    #[test]
+    fn accents_are_composed() {
+        let font = Font::load("pixel", Path::new("")).unwrap();
+        for c in "áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ".chars()
+        {
+            assert!(font.render(&c.to_string(), 7).is_ok(), "{c:?}");
+        }
+        // A 2 row acute, a blank row, then the 5 rows of e.
+        let (e, _) = font.render("é", 7).unwrap();
+        assert_eq!((e.width, e.height), (5, 8));
+        assert!((0..5).all(|x| e.get(x, 2) == 0));
+        // Over a capital, the acute rises above the cap line.
+        let (cap, _) = font.render("É", 7).unwrap();
+        assert_eq!((cap.width, cap.height), (5, 10));
+        // A cedilla hangs into the descender rows.
+        let (c, _) = font.render("ç", 7).unwrap();
+        assert_eq!((c.width, c.height), (4, 7));
+    }
+
+    #[test]
+    fn accented_i_drops_its_dot() {
+        let font = Font::load("pixel", Path::new("")).unwrap();
+        let (i, _) = font.render("í", 7).unwrap();
+        assert_eq!((i.width, i.height), (2, 8));
+        assert!((0..2).all(|x| i.get(x, 2) == 0));
+    }
+
+    #[test]
+    fn decomposed_text_matches_composed() {
+        let font = Font::load("pixel", Path::new("")).unwrap();
+        let (nfc, _) = font.render("Ação", 7).unwrap();
+        let (nfd, _) = font.render("Ac\u{327}a\u{303}o", 7).unwrap();
+        assert_eq!(nfc, nfd);
+    }
+
+    #[test]
+    fn accented_lines_get_room_above() {
+        let font = Font::load("pixel", Path::new("")).unwrap();
+        // The Á line starts 3 rows lower: a 2 row acute and a blank row.
+        let (bm, _) = font.render("A\nÁ", 7).unwrap();
+        assert_eq!(bm.height, 10 + 3 + 7);
     }
 }

@@ -97,6 +97,8 @@ Material and Phosphor icons are downloaded from jsDelivr on first use and cached
 
 `"\n"` in a text starts a new line. Lines are centered.
 
+The pixel font builds accented letters from the base letter and a mark: grave, acute, circumflex, tilde, diaeresis, ring, caron and cedilla. That covers `Ação`, `Música`, `Ñ`, `Ü` and most Latin languages. A pixel font can still draw a letter itself, and its own glyph wins. Accents above a capital rise above the cap height, so a line with one sits a little lower.
+
 ## Licenses
 
 The code, the pixel icons and the pixel font are MIT licensed, see [LICENSE](LICENSE).

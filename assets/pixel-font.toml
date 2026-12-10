@@ -887,3 +887,68 @@
 .#.#.
 #...#
 '''
+
+# Dotless i, the base for í, ì, î and ï.
+
+"ı" = '''
+.
+.
+#
+#
+#
+#
+#
+'''
+
+# Combining marks, keyed by their Unicode code point. A letter that is not in
+# the font is drawn as its base letter plus these marks: á is a and U+0301.
+# Marks above are centered over the letter one row clear of its top, marks
+# below attach to its bottom.
+
+# Grave: à è ì ò ù
+"̀" = '''
+.#...
+..#..
+'''
+
+# Acute: á é í ó ú
+"́" = '''
+...#.
+..#..
+'''
+
+# Circumflex: â ê î ô û
+"̂" = '''
+..#..
+.#.#.
+'''
+
+# Tilde: ã õ ñ
+"̃" = '''
+.##.#
+#..#.
+'''
+
+# Diaeresis: ä ë ï ö ü ÿ
+"̈" = '''
+.#.#.
+'''
+
+# Ring: å ů
+"̊" = '''
+..#..
+.#.#.
+..#..
+'''
+
+# Caron: č š ž ř
+"̌" = '''
+.#.#.
+..#..
+'''
+
+# Cedilla: ç ş
+"̧" = '''
+..#..
+.##..
+'''

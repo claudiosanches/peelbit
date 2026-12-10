@@ -15,6 +15,8 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Parser;
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 use crate::bitmap::Bitmap;
 use crate::config::{Config, IconOptions, Item, Label, TextPosition};
@@ -288,7 +290,7 @@ fn combine(icon: &Bitmap, text: &Bitmap, position: TextPosition, spacing: u32) -
 /// Returns a file name for an item, from its icon name and text.
 ///
 /// `material-rounded:home` gives `home`, `icons/esc.svg` gives `esc`, and the
-/// text `HDMI 1` gives `hdmi-1`.
+/// text `HDMI 1` gives `hdmi-1`. Accents are dropped: `Música` gives `musica`.
 ///
 /// # Arguments
 ///
@@ -305,7 +307,8 @@ fn item_stem(item: &Item) -> String {
     if let Some(text) = item.text() {
         let slug: String = text
             .to_lowercase()
-            .chars()
+            .nfd()
+            .filter(|&c| !is_combining_mark(c))
             .map(|c| if c.is_alphanumeric() { c } else { '-' })
             .collect();
         let slug = slug
