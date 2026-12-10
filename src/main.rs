@@ -7,6 +7,8 @@ mod config;
 mod icons;
 mod image;
 mod layout;
+mod link;
+mod niimbot;
 mod output;
 mod pixel;
 mod svg;
@@ -44,6 +46,19 @@ struct Cli {
     /// Print the summary, warnings and errors as JSON on stdout.
     #[arg(long)]
     json: bool,
+    /// Send the labels to the printer after writing them.
+    #[arg(long)]
+    print: bool,
+    /// Printer: a Bluetooth address such as AA:BB:CC:DD:EE:FF, or a serial device
+    /// such as /dev/ttyACM0.
+    #[arg(long, env = "PEELBIT_PRINTER", value_name = "DEVICE")]
+    printer: Option<String>,
+    /// Print darkness, 1 to 3 on a D110.
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=5))]
+    density: u8,
+    /// Show the printer's model, battery and firmware, then exit.
+    #[arg(long)]
+    printer_info: bool,
 }
 
 /// What a run produced, printed as text or JSON.
@@ -67,6 +82,8 @@ struct Summary {
     preview: PathBuf,
     /// Problems that did not stop the run.
     warnings: Vec<String>,
+    /// Labels sent to the printer.
+    printed: usize,
 }
 
 /// Label size and resolution.
@@ -128,6 +145,8 @@ fn main() -> ExitCode {
     let json = cli.json;
     let result = if cli.list {
         list(json)
+    } else if cli.printer_info {
+        printer_info(cli.printer.as_deref(), json)
     } else {
         run(cli).map(|summary| print_summary(&summary, json))
     };
@@ -193,6 +212,9 @@ fn print_summary(summary: &Summary, json: bool) {
         out.display(),
         summary.preview.display()
     );
+    if summary.printed > 0 {
+        println!("print  {} label(s) sent to the printer", summary.printed);
+    }
 }
 
 /// Loads the config, renders every label and item, and writes the files.
@@ -250,6 +272,16 @@ fn run(cli: Cli) -> Result<Summary> {
     write_items(&cfg, &layout, &label, contents, &out)?;
     let preview = out.join("preview.png");
     output::write_preview(&labels, cfg.output.preview_scale, &preview)?;
+    let printed = match cli.print {
+        true => print_labels(
+            &labels,
+            &label,
+            cli.printer.as_deref(),
+            cli.density,
+            cli.json,
+        )?,
+        false => 0,
+    };
 
     Ok(Summary {
         ok: true,
@@ -284,7 +316,94 @@ fn run(cli: Cli) -> Result<Summary> {
             .collect(),
         preview,
         warnings,
+        printed,
     })
+}
+
+/// Opens the printer named on the command line or in PEELBIT_PRINTER.
+///
+/// # Arguments
+///
+/// * `device` - The printer, if one was given.
+///
+/// # Errors
+///
+/// If no printer was given or it cannot be reached.
+fn open_printer(device: Option<&str>) -> Result<niimbot::Printer> {
+    let device = device
+        .ok_or_else(|| anyhow!("no printer given: use --printer ADDRESS or set PEELBIT_PRINTER"))?;
+    niimbot::Printer::connect(link::open(device)?)
+}
+
+/// Sends labels to the printer, turned to its print head.
+///
+/// Returns how many were printed.
+///
+/// # Arguments
+///
+/// * `labels` - The labels as written.
+/// * `label` - The label size, for the print head width.
+/// * `device` - The printer.
+/// * `density` - Print darkness.
+/// * `quiet` - Leave stderr alone, for JSON output.
+///
+/// # Errors
+///
+/// If the printer cannot be reached, a label does not fit its head, or printing fails.
+fn print_labels(
+    labels: &[Bitmap],
+    label: &Label,
+    device: Option<&str>,
+    density: u8,
+    quiet: bool,
+) -> Result<usize> {
+    let short = label.dots(label.width_mm.min(label.height_mm));
+    let head = label.print_width_mm.map_or(short, |mm| label.dots(mm));
+    let pages = labels
+        .iter()
+        .map(|bm| niimbot::to_head(bm, head))
+        .collect::<Result<Vec<_>>>()?;
+    let mut printer = open_printer(device)?;
+    printer.print(&pages, density, |n| {
+        if !quiet {
+            eprintln!("printing label {n} of {}", pages.len());
+        }
+    })?;
+    Ok(pages.len())
+}
+
+/// Prints what the printer reports about itself, as text or JSON.
+///
+/// # Arguments
+///
+/// * `device` - The printer.
+/// * `json` - Print JSON instead of text.
+///
+/// # Errors
+///
+/// If the printer cannot be reached or does not answer.
+fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
+    let info = open_printer(device)?.info()?;
+    let battery = info.battery.map(|b| b.min(4) * 25);
+    if json {
+        let value = serde_json::json!({
+            "ok": true,
+            "model": info.model,
+            "battery_percent": battery,
+            "firmware": info.firmware,
+            "hardware": info.hardware,
+            "serial": info.serial,
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+        return Ok(());
+    }
+    let show = |v: Option<String>| v.unwrap_or_else(|| "unknown".into());
+    println!("model     {}", show(info.model.map(|m| m.to_string())));
+    println!("battery   {}", show(battery.map(|b| format!("{b}%"))));
+    println!("firmware  {}", show(info.firmware.map(|v| v.to_string())));
+    println!("hardware  {}", show(info.hardware.map(|v| v.to_string())));
+    println!("serial    {}", show(info.serial));
+    Ok(())
 }
 
 /// Rounds a length to 0.01 mm, finer than any printer dot.

@@ -36,6 +36,7 @@ peelbit examples/ports.lua       # render a Lua config
 peelbit                          # render peelbit.toml or peelbit.lua in the current directory
 peelbit --list                   # show the label presets and pixel icons
 peelbit label.toml --json        # print the result as JSON, for scripts
+peelbit label.toml --print       # send the labels to the printer, see below
 ```
 
 Output goes to `out/` in the current directory, or the folder given with `--out`:
@@ -44,7 +45,7 @@ Output goes to `out/` in the current directory, or the folder given with `--out`
 - `items/*.png`: each item on its own, to arrange by hand in the printer's app
 - `preview.png`: the labels enlarged on white, for checking on screen
 
-In the printer's app, import a label PNG and set it to the label's exact size so it prints without rescaling.
+In the printer's app, import a label PNG and set it to the label's exact size so it prints without rescaling. Or print from the terminal: `--print` sends the labels to a Niimbot printer over Bluetooth, on Linux. It is experimental; see [Printing](docs/config.md#printing) for finding the printer's address.
 
 ## Configuration
 

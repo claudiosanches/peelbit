@@ -707,6 +707,7 @@ dependencies = [
  "barcoders",
  "clap",
  "datamatrix",
+ "libc",
  "mlua",
  "png",
  "qrcode",

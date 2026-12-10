@@ -311,3 +311,23 @@ peelbit label.toml --json
 ```
 
 Paths are absolute. On an error it prints `{"ok": false, "error": "..."}` and exits with status 1. `peelbit --list --json` prints the presets and pixel icon names.
+
+## Printing
+
+peelbit can send the labels straight to a Niimbot printer over Bluetooth, or over USB where the printer shows up as a serial device. This follows the protocol documented by the [NiimBlue project](https://printers.niim.blue) for the D110, and is experimental. It works on Linux only for now.
+
+Find the printer's address with the printer on and its phone app closed:
+
+```
+bluetoothctl --timeout 15 scan on
+```
+
+It shows up by model name, such as `D110-XXXX`. Niimbot printers have two addresses, one for Bluetooth Low Energy and one for classic Bluetooth. peelbit needs the classic one. If both appear, try each. If connecting fails, pair first with `bluetoothctl pair ADDRESS`.
+
+```
+peelbit --printer-info --printer AA:BB:CC:DD:EE:FF   # check the connection without printing
+peelbit label.toml --print --printer AA:BB:CC:DD:EE:FF
+export PEELBIT_PRINTER=AA:BB:CC:DD:EE:FF              # then --printer can be left out
+```
+
+`--density` sets the darkness, 1 to 3 on a D110, 2 by default. Each label is printed once, so use `copies` in the config for more. A label longer than the print head is turned a quarter clockwise, so its left edge comes out first.
