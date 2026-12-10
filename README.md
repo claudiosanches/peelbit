@@ -26,7 +26,7 @@ Needs Rust 1.89 or newer.
 make install
 ```
 
-This puts `peelbit` in `~/.local/bin`. Set `PREFIX` to install elsewhere, or use `cargo install --path .` for `~/.cargo/bin`. `make help` lists the other tasks: tests, lint, rendering the examples and regenerating the demo images.
+This puts `peelbit` in `~/.local/bin`. Set `PREFIX` to install elsewhere, or run `make install-cargo` for `~/.cargo/bin`. `make help` lists the other tasks: tests, lint, rendering the examples and regenerating the demo images.
 
 ## Usage
 

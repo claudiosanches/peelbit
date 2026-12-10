@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help all build build-release check fmt fmt-check clippy lint test audit ci \
-        run list examples demo install uninstall version clean
+        run list examples demo install uninstall install-cargo uninstall-cargo version clean
 
 CARGO   ?= cargo
 PREFIX  ?= $(HOME)/.local
@@ -18,7 +18,7 @@ VERSION ?= $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
 # ── Help ──────────────────────────────────────────────────────────────────────
 
 help: ## List available targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
 
 # ── Build ─────────────────────────────────────────────────────────────────────
 
@@ -92,6 +92,12 @@ install: build-release ## Install peelbit into PREFIX/bin (default ~/.local/bin)
 
 uninstall: ## Remove peelbit from PREFIX/bin
 	rm -f "$(DESTDIR)$(PREFIX)/bin/peelbit"
+
+install-cargo: ## Install peelbit with cargo into ~/.cargo/bin
+	$(CARGO) install --locked --path .
+
+uninstall-cargo: ## Remove the cargo-installed peelbit
+	$(CARGO) uninstall peelbit
 
 # ── Misc ──────────────────────────────────────────────────────────────────────
 
