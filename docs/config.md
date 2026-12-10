@@ -285,3 +285,29 @@ error: items[1]: barcode "123" is not valid ean13 (Barcode data length is invali
 ```
 
 Warnings go to stderr and do not stop the run: a label wider than the print head, an item larger than its cell, content larger than its border, and codes with 1 dot per module.
+
+## Running from scripts
+
+`--json` prints the result as JSON on stdout, with warnings inside it, and nothing on stderr:
+
+```
+peelbit label.toml --json
+```
+
+```json
+{
+  "ok": true,
+  "label": { "width_mm": 40.0, "height_mm": 12.0, "width_dots": 320, "height_dots": 96, "dpi": 203.0 },
+  "cell": { "width_mm": 39.04, "height_mm": 11.01, "columns": 1, "rows": 1 },
+  "icon_dots": null,
+  "text_dots": 1,
+  "labels": ["/home/me/out/label-1.png"],
+  "items": [
+    { "file": "/home/me/out/items/qr-ssid.png", "width_mm": 23.52, "height_mm": 8.26, "width_dots": 188, "height_dots": 66, "fits": true }
+  ],
+  "preview": "/home/me/out/preview.png",
+  "warnings": []
+}
+```
+
+Paths are absolute. On an error it prints `{"ok": false, "error": "..."}` and exits with status 1. `peelbit --list --json` prints the presets and pixel icon names.

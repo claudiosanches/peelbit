@@ -18,6 +18,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, anyhow};
 use clap::Parser;
+use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -40,6 +41,77 @@ struct Cli {
     /// List the label presets and pixel icons, then exit.
     #[arg(long)]
     list: bool,
+    /// Print the summary, warnings and errors as JSON on stdout.
+    #[arg(long)]
+    json: bool,
+}
+
+/// What a run produced, printed as text or JSON.
+#[derive(Serialize)]
+struct Summary {
+    /// Always true; errors print `{"ok": false, "error": ...}` instead.
+    ok: bool,
+    /// Label size and resolution.
+    label: LabelSummary,
+    /// Cell size and grid, the size of each piece once cut.
+    cell: CellSummary,
+    /// Printer dots per pixel of pixel icons, if any were used.
+    icon_dots: Option<u32>,
+    /// Printer dots per pixel of the pixel font, if it was used.
+    text_dots: Option<u32>,
+    /// Label PNGs, in order.
+    labels: Vec<PathBuf>,
+    /// Each distinct item.
+    items: Vec<ItemSummary>,
+    /// The preview PNG.
+    preview: PathBuf,
+    /// Problems that did not stop the run.
+    warnings: Vec<String>,
+}
+
+/// Label size and resolution.
+#[derive(Serialize)]
+struct LabelSummary {
+    /// Width in millimeters.
+    width_mm: f64,
+    /// Height in millimeters.
+    height_mm: f64,
+    /// Width in printer dots.
+    width_dots: u32,
+    /// Height in printer dots.
+    height_dots: u32,
+    /// Printer resolution.
+    dpi: f64,
+}
+
+/// Cell size and grid.
+#[derive(Serialize)]
+struct CellSummary {
+    /// Width in millimeters.
+    width_mm: f64,
+    /// Height in millimeters.
+    height_mm: f64,
+    /// Cells per row.
+    columns: u32,
+    /// Cells per column.
+    rows: u32,
+}
+
+/// One distinct item.
+#[derive(Serialize)]
+struct ItemSummary {
+    /// Its PNG.
+    file: PathBuf,
+    /// Drawn width in millimeters.
+    width_mm: f64,
+    /// Drawn height in millimeters.
+    height_mm: f64,
+    /// Drawn width in printer dots.
+    width_dots: u32,
+    /// Drawn height in printer dots.
+    height_dots: u32,
+    /// Whether it fits its cell.
+    fits: bool,
 }
 
 /// One unique item, rendered and named for its own PNG.
@@ -50,15 +122,77 @@ struct Content {
     bitmap: Bitmap,
 }
 
-/// Runs the CLI and turns errors into a message and exit code.
+/// Runs the CLI, prints the summary or the error, and sets the exit code.
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = Cli::parse();
+    let json = cli.json;
+    let result = if cli.list {
+        list(json)
+    } else {
+        run(cli).map(|summary| print_summary(&summary, json))
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
+        Err(e) if json => {
+            println!(
+                "{}",
+                serde_json::json!({ "ok": false, "error": format!("{e:#}") })
+            );
+            ExitCode::FAILURE
+        }
         Err(e) => {
             eprintln!("error: {e:#}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Prints a run's summary as text, with warnings on stderr, or as JSON.
+///
+/// # Arguments
+///
+/// * `summary` - What the run produced.
+/// * `json` - Print JSON instead of text.
+fn print_summary(summary: &Summary, json: bool) {
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(summary).unwrap_or_default()
+        );
+        return;
+    }
+    for warning in &summary.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let (l, c) = (&summary.label, &summary.cell);
+    println!(
+        "label  {:.1} x {:.1} mm = {} x {} dots at {} dpi",
+        l.width_mm, l.height_mm, l.width_dots, l.height_dots, l.dpi
+    );
+    println!(
+        "cell   {:.2} x {:.2} mm, {} x {} per label",
+        c.width_mm, c.height_mm, c.columns, c.rows
+    );
+    let side = summary
+        .items
+        .iter()
+        .map(|i| i.width_mm.max(i.height_mm))
+        .fold(0.0, f64::max);
+    println!("item   {side:.2} mm max side");
+    if let Some(d) = summary.icon_dots {
+        println!("icons  {d} dots per pixel");
+    }
+    if let Some(d) = summary.text_dots {
+        println!("text   {d} dots per pixel");
+    }
+    let out = summary.preview.parent().unwrap_or(Path::new(""));
+    println!(
+        "wrote  {} label(s) and {} item(s) to {}, preview at {}",
+        summary.labels.len(),
+        summary.items.len(),
+        out.display(),
+        summary.preview.display()
+    );
 }
 
 /// Loads the config, renders every label and item, and writes the files.
@@ -70,10 +204,7 @@ fn main() -> ExitCode {
 /// # Errors
 ///
 /// If the config is invalid, an icon or font cannot be loaded, or a file cannot be written.
-fn run(cli: Cli) -> Result<()> {
-    if cli.list {
-        return list();
-    }
+fn run(cli: Cli) -> Result<Summary> {
     let path = match cli.config {
         Some(path) => path,
         None => default_config()?,
@@ -82,10 +213,11 @@ fn run(cli: Cli) -> Result<()> {
     let base = path.parent().unwrap_or(Path::new("")).to_path_buf();
     let label = cfg.label.resolve()?;
     let layout = Layout::new(&label, &cfg.grid)?;
+    let mut warnings = Vec::new();
     if let Some(head) = label.print_width_mm
         && label.width_mm.min(label.height_mm) > head
     {
-        eprintln!("warning: the label is wider than the {head} mm print head");
+        warnings.push(format!("the label is wider than the {head} mm print head"));
     }
 
     let mut unique: Vec<&Block> = Vec::new();
@@ -95,19 +227,15 @@ fn run(cli: Cli) -> Result<()> {
         }
     }
     let rendered = render_items(&unique, &cfg, &base, &label, &layout)?;
-    for warning in &rendered.warnings {
-        eprintln!("warning: {warning}");
-    }
+    warnings.extend(rendered.warnings);
     let contents = &rendered.contents;
-    let too_big = contents
-        .iter()
-        .any(|c| c.bitmap.width as f64 > layout.cell_w || c.bitmap.height as f64 > layout.cell_h);
-    if too_big {
-        eprintln!(
-            "warning: some items are larger than the {:.2} x {:.2} mm cell",
+    let fits = |bm: &Bitmap| bm.width as f64 <= layout.cell_w && bm.height as f64 <= layout.cell_h;
+    if !contents.iter().all(|c| fits(&c.bitmap)) {
+        warnings.push(format!(
+            "some items are larger than the {:.2} x {:.2} mm cell",
             label.mm(layout.cell_w),
             label.mm(layout.cell_h)
-        );
+        ));
     }
     let slots: Vec<usize> = cfg
         .items
@@ -116,42 +244,56 @@ fn run(cli: Cli) -> Result<()> {
         .collect();
 
     let out = cli.out.unwrap_or_else(|| cfg.output.dir.clone());
+    let out = std::path::absolute(&out).unwrap_or(out);
     prepare_out(&out)?;
     let labels = write_labels(&cfg, &layout, &label, contents, &slots, &out)?;
     write_items(&cfg, &layout, &label, contents, &out)?;
-    output::write_preview(&labels, cfg.output.preview_scale, &out.join("preview.png"))?;
+    let preview = out.join("preview.png");
+    output::write_preview(&labels, cfg.output.preview_scale, &preview)?;
 
-    let side = contents
-        .iter()
-        .map(|c| c.bitmap.width.max(c.bitmap.height))
-        .max()
-        .unwrap_or(0);
-    println!(
-        "label  {:.1} x {:.1} mm = {} x {} dots at {} dpi",
-        label.width_mm, label.height_mm, layout.width, layout.height, label.dpi
-    );
-    println!(
-        "cell   {:.2} x {:.2} mm, {} x {} per label",
-        label.mm(layout.cell_w),
-        label.mm(layout.cell_h),
-        layout.columns,
-        layout.rows
-    );
-    println!("item   {:.2} mm max side", label.mm(side as f64));
-    if let Some(d) = rendered.icon_dots {
-        println!("icons  {d} dots per pixel");
-    }
-    if let Some(d) = rendered.text_dots {
-        println!("text   {d} dots per pixel");
-    }
-    println!(
-        "wrote  {} label(s) and {} item(s) to {}, preview at {}",
-        labels.len(),
-        unique.len(),
-        out.display(),
-        out.join("preview.png").display()
-    );
-    Ok(())
+    Ok(Summary {
+        ok: true,
+        label: LabelSummary {
+            width_mm: label.width_mm,
+            height_mm: label.height_mm,
+            width_dots: layout.width,
+            height_dots: layout.height,
+            dpi: label.dpi,
+        },
+        cell: CellSummary {
+            width_mm: hundredths(label.mm(layout.cell_w)),
+            height_mm: hundredths(label.mm(layout.cell_h)),
+            columns: layout.columns,
+            rows: layout.rows,
+        },
+        icon_dots: rendered.icon_dots,
+        text_dots: rendered.text_dots,
+        labels: (1..=labels.len())
+            .map(|n| out.join(format!("label-{n}.png")))
+            .collect(),
+        items: contents
+            .iter()
+            .map(|c| ItemSummary {
+                file: out.join("items").join(format!("{}.png", c.name)),
+                width_mm: hundredths(label.mm(c.bitmap.width as f64)),
+                height_mm: hundredths(label.mm(c.bitmap.height as f64)),
+                width_dots: c.bitmap.width,
+                height_dots: c.bitmap.height,
+                fits: fits(&c.bitmap),
+            })
+            .collect(),
+        preview,
+        warnings,
+    })
+}
+
+/// Rounds a length to 0.01 mm, finer than any printer dot.
+///
+/// # Arguments
+///
+/// * `mm` - Length in millimeters.
+fn hundredths(mm: f64) -> f64 {
+    (mm * 100.0).round() / 100.0
 }
 
 /// Returns peelbit.toml or peelbit.lua in the current directory, whichever exists.
@@ -169,14 +311,39 @@ fn default_config() -> Result<PathBuf> {
         })
 }
 
-/// Prints the label presets and the built-in pixel icons.
+/// Prints the label presets and the built-in pixel icons, as text or JSON.
+///
+/// # Arguments
+///
+/// * `json` - Print JSON instead of text.
 ///
 /// # Errors
 ///
 /// If a built-in file is invalid.
-fn list() -> Result<()> {
+fn list(json: bool) -> Result<()> {
+    let presets = config::presets()?;
+    let icons = icons::pixel_set(&IconOptions::default(), Path::new(""))?;
+    let names: Vec<&str> = icons.keys().map(String::as_str).collect();
+    if json {
+        let presets: serde_json::Map<String, serde_json::Value> = presets
+            .iter()
+            .map(|(name, p)| {
+                let value = serde_json::json!({
+                    "width_mm": p.width_mm,
+                    "height_mm": p.height_mm,
+                    "dpi": p.dpi,
+                    "margin_mm": p.margin_mm,
+                    "print_width_mm": p.print_width_mm,
+                });
+                (name.clone(), value)
+            })
+            .collect();
+        let value = serde_json::json!({ "presets": presets, "pixel_icons": names });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+        return Ok(());
+    }
     println!("Label presets:");
-    for (name, p) in config::presets()? {
+    for (name, p) in &presets {
         println!(
             "  {name:<24} {} x {} mm, {} dpi",
             p.width_mm.unwrap_or(0.0),
@@ -184,8 +351,6 @@ fn list() -> Result<()> {
             p.dpi.unwrap_or(0.0)
         );
     }
-    let icons = icons::pixel_set(&IconOptions::default(), Path::new(""))?;
-    let names: Vec<&str> = icons.keys().map(String::as_str).collect();
     println!("Pixel icons:\n  {}", names.join(", "));
     Ok(())
 }

@@ -35,6 +35,7 @@ peelbit examples/keyboard.toml   # render a TOML config
 peelbit examples/ports.lua       # render a Lua config
 peelbit                          # render peelbit.toml or peelbit.lua in the current directory
 peelbit --list                   # show the label presets and pixel icons
+peelbit label.toml --json        # print the result as JSON, for scripts
 ```
 
 Output goes to `out/` in the current directory, or the folder given with `--out`:
