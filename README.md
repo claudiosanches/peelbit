@@ -17,7 +17,7 @@ On Debian or Ubuntu: `sudo apt install librsvg2-bin imagemagick`
 ## Usage
 
 ```
-./stickers.py              # reads stickers.toml
+./stickers.py              # reads stickers.toml, or sample.toml if that is missing
 ./stickers.py other.toml
 ```
 
@@ -31,7 +31,7 @@ In the Niimbot app, import a label PNG and set it to exactly 30 x 12 mm so it pr
 
 ## Configuration
 
-Everything is in `stickers.toml`, with a comment on each setting. The ones you will change most:
+Copy `sample.toml` to `stickers.toml` and edit the copy. `stickers.toml` is git-ignored, so your layout stays local. Each setting has a comment. The ones you will change most:
 
 - `source`: `pixel`, `material-rounded`, `material-sharp`, `material-outlined` or `phosphor`
 - `icons` and `copies`: what goes on the label and how many times the list repeats

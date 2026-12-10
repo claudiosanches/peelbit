@@ -2,6 +2,7 @@
 """Render icons as transparent PNGs laid out on a Niimbot label.
 
 Usage: ./stickers.py [config.toml]
+Without a config, reads stickers.toml, or sample.toml if that is missing.
 Needs rsvg-convert (librsvg) and ImageMagick.
 """
 import argparse
@@ -401,8 +402,17 @@ def guides(root, mode, W, H, margin, gap, cols, rows, cell_w, cell_h):
 def main():
     """Read the config, then write the labels, single icons and preview."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("config", nargs="?", default=Path(__file__).resolve().with_name("stickers.toml"))
-    cfg_path = Path(ap.parse_args().config).resolve()
+    ap.add_argument("config", nargs="?", help="defaults to stickers.toml, or sample.toml if that is missing")
+    args = ap.parse_args()
+    here = Path(__file__).resolve().parent
+    if args.config:
+        cfg_path = Path(args.config).resolve()
+    else:
+        cfg_path = here / "stickers.toml"
+        if not cfg_path.is_file():
+            cfg_path = here / "sample.toml"
+    if not cfg_path.is_file():
+        fail(f"{cfg_path}: not found")
     base = cfg_path.parent
     cfg = tomllib.loads(cfg_path.read_text())
     label, grid, output = (cfg.get(k, {}) for k in ("label", "grid", "output"))
