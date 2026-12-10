@@ -25,6 +25,17 @@ const GLYPH_GAP: u32 = 1;
 /// Blank pixel rows between a letter and an accent above it.
 const MARK_GAP: i32 = 1;
 
+/// Rendered text.
+pub struct Text {
+    /// The text, cropped to its ink.
+    pub bitmap: Bitmap,
+    /// Row of the bitmap where the first line's capitals start. Below zero when
+    /// the first line has no capitals or tall letters, above when accents rise.
+    pub cap_top: i32,
+    /// Printer dots per pixel, for a pixel font.
+    pub dots: Option<u32>,
+}
+
 /// A loaded font.
 pub enum Font {
     /// A pixel font: one grid per character.
@@ -37,6 +48,8 @@ pub enum Font {
         resolver: Box<FontdbResolver>,
         /// Capital letter height as a fraction of the font size.
         cap_ratio: f64,
+        /// Descender depth as a fraction of the font size.
+        descent_ratio: f64,
     },
 }
 
@@ -93,17 +106,23 @@ impl Font {
             family,
             resolver,
             cap_ratio: 1.0,
+            descent_ratio: 0.0,
         };
-        let probe = font.render_outline("H", 100.0)?;
-        if let Font::Outline { cap_ratio, .. } = &mut font {
-            *cap_ratio = probe.height as f64 / 100.0;
+        let (cap, _) = font.render_outline("H", 100.0)?;
+        let (deep, top) = font.render_outline("Hg", 100.0)?;
+        if let Font::Outline {
+            cap_ratio,
+            descent_ratio,
+            ..
+        } = &mut font
+        {
+            *cap_ratio = cap.height as f64 / 100.0;
+            *descent_ratio = (deep.height as f64 - top as f64 - cap.height as f64).max(0.0) / 100.0;
         }
         Ok(font)
     }
 
     /// Renders text, one line per `\n`, each line centered, trimmed to its ink.
-    ///
-    /// Returns the bitmap, and the dots per pixel for a pixel font.
     ///
     /// # Arguments
     ///
@@ -115,19 +134,47 @@ impl Font {
     ///
     /// If a character is missing from a pixel font, the size is too small, or nothing
     /// would print.
-    pub fn render(&self, text: &str, cap: u32) -> Result<(Bitmap, Option<u32>)> {
+    pub fn render(&self, text: &str, cap: u32) -> Result<Text> {
         match self {
             Font::Pixel(glyphs) => {
                 let dots = cap / CAP_ROWS;
                 if dots == 0 {
-                    bail!("text.size_mm is too small for the pixel font");
+                    bail!("the text size is too small for the pixel font");
                 }
-                Ok((render_pixel(glyphs, text, dots)?, Some(dots)))
+                let (bitmap, cap_top) = render_pixel(glyphs, text, dots)?;
+                Ok(Text {
+                    bitmap,
+                    cap_top,
+                    dots: Some(dots),
+                })
             }
             Font::Outline { cap_ratio, .. } => {
-                let bm = self.render_outline(text, cap as f64 / cap_ratio)?;
-                Ok((bm, None))
+                let (bitmap, cap_top) = self.render_outline(text, cap as f64 / cap_ratio)?;
+                Ok(Text {
+                    bitmap,
+                    cap_top,
+                    dots: None,
+                })
             }
+        }
+    }
+
+    /// Returns the capital height and the descender depth in dots for a size.
+    ///
+    /// # Arguments
+    ///
+    /// * `cap` - Height of a capital letter in dots, as passed to [`Font::render`].
+    pub fn metrics(&self, cap: u32) -> (u32, u32) {
+        match self {
+            Font::Pixel(_) => {
+                let dots = cap / CAP_ROWS;
+                (dots * CAP_ROWS, dots * (LINE_ROWS - CAP_ROWS - 1))
+            }
+            Font::Outline {
+                cap_ratio,
+                descent_ratio,
+                ..
+            } => (cap, (cap as f64 / cap_ratio * descent_ratio).round() as u32),
         }
     }
 
@@ -141,9 +188,12 @@ impl Font {
     /// # Errors
     ///
     /// If called on a pixel font, the SVG cannot be built, or nothing would print.
-    fn render_outline(&self, text: &str, size: f64) -> Result<Bitmap> {
+    fn render_outline(&self, text: &str, size: f64) -> Result<(Bitmap, i32)> {
         let Font::Outline {
-            family, resolver, ..
+            family,
+            resolver,
+            cap_ratio,
+            ..
         } = self
         else {
             bail!("not an outline font");
@@ -181,7 +231,8 @@ impl Font {
             height: h,
             data: pixmap.data().chunks_exact(4).map(|px| px[3]).collect(),
         };
-        trim(&bm).ok_or_else(|| anyhow!("{text:?} has nothing to print"))
+        let cap_top = (size * 1.2 - size * cap_ratio).round() as i32;
+        trim(&bm, cap_top).ok_or_else(|| anyhow!("{text:?} has nothing to print"))
     }
 }
 
@@ -223,10 +274,12 @@ struct Glyph {
 /// * `text` - The text.
 /// * `dots` - Printer dots per pixel.
 ///
+/// Returns the bitmap and the row where the first line's capitals start.
+///
 /// # Errors
 ///
 /// If a character is missing from the font or nothing would print.
-fn render_pixel(glyphs: &HashMap<char, Grid>, text: &str, dots: u32) -> Result<Bitmap> {
+fn render_pixel(glyphs: &HashMap<char, Grid>, text: &str, dots: u32) -> Result<(Bitmap, i32)> {
     // Each line with how many rows its accents rise above the capitals.
     let mut lines: Vec<(Bitmap, u32)> = Vec::new();
     for line in text.split('\n') {
@@ -267,7 +320,8 @@ fn render_pixel(glyphs: &HashMap<char, Grid>, text: &str, dots: u32) -> Result<B
         let x = (width - line.width) / 2;
         block.draw(line, x as i64, top as i64);
     }
-    trim(&block.scale(dots)).ok_or_else(|| anyhow!("{text:?} has nothing to print"))
+    let cap_top = lines.first().map_or(0, |(_, ascent)| ascent * dots) as i32;
+    trim(&block.scale(dots), cap_top).ok_or_else(|| anyhow!("{text:?} has nothing to print"))
 }
 
 /// Splits text into characters, each with the combining marks that follow it.
@@ -363,14 +417,15 @@ fn is_below(mark: char) -> bool {
     )
 }
 
-/// Returns the bitmap cropped to its ink, or None if it is blank.
+/// Returns the bitmap cropped to its ink and where a row ends up, or None if it is blank.
 ///
 /// # Arguments
 ///
 /// * `bm` - The bitmap to crop.
-fn trim(bm: &Bitmap) -> Option<Bitmap> {
+/// * `row` - A row of `bm`, returned as a row of the cropped bitmap.
+fn trim(bm: &Bitmap, row: i32) -> Option<(Bitmap, i32)> {
     let (x, y, w, h) = bm.ink_box()?;
-    Some(bm.crop(x, y, w, h))
+    Some((bm.crop(x, y, w, h), row - y as i32))
 }
 
 /// Escapes text for an XML attribute or element.
@@ -406,7 +461,8 @@ mod tests {
     #[test]
     fn pixel_text_uses_whole_dots() {
         let font = Font::load("pixel", Path::new("")).unwrap();
-        let (bm, dots) = font.render("HI", 14).unwrap();
+        let text = font.render("HI", 14).unwrap();
+        let (bm, dots) = (text.bitmap, text.dots);
         assert_eq!(dots, Some(2));
         // H is 5 wide, I is 3 wide, 1 pixel apart: 9 pixels of 2 dots.
         assert_eq!((bm.width, bm.height), (18, 14));
@@ -415,7 +471,7 @@ mod tests {
     #[test]
     fn lines_are_stacked_and_centered() {
         let font = Font::load("pixel", Path::new("")).unwrap();
-        let (bm, _) = font.render("HH\nI", 7).unwrap();
+        let bm = font.render("HH\nI", 7).unwrap().bitmap;
         assert_eq!((bm.width, bm.height), (11, 17));
         assert_eq!(bm.ink_box(), Some((0, 0, 11, 17)));
     }
@@ -434,21 +490,21 @@ mod tests {
             assert!(font.render(&c.to_string(), 7).is_ok(), "{c:?}");
         }
         // A 2 row acute, a blank row, then the 5 rows of e.
-        let (e, _) = font.render("é", 7).unwrap();
+        let e = font.render("é", 7).unwrap().bitmap;
         assert_eq!((e.width, e.height), (5, 8));
         assert!((0..5).all(|x| e.get(x, 2) == 0));
         // Over a capital, the acute rises above the cap line.
-        let (cap, _) = font.render("É", 7).unwrap();
+        let cap = font.render("É", 7).unwrap().bitmap;
         assert_eq!((cap.width, cap.height), (5, 10));
         // A cedilla hangs into the descender rows.
-        let (c, _) = font.render("ç", 7).unwrap();
+        let c = font.render("ç", 7).unwrap().bitmap;
         assert_eq!((c.width, c.height), (4, 7));
     }
 
     #[test]
     fn accented_i_drops_its_dot() {
         let font = Font::load("pixel", Path::new("")).unwrap();
-        let (i, _) = font.render("í", 7).unwrap();
+        let i = font.render("í", 7).unwrap().bitmap;
         assert_eq!((i.width, i.height), (2, 8));
         assert!((0..2).all(|x| i.get(x, 2) == 0));
     }
@@ -456,8 +512,8 @@ mod tests {
     #[test]
     fn decomposed_text_matches_composed() {
         let font = Font::load("pixel", Path::new("")).unwrap();
-        let (nfc, _) = font.render("Ação", 7).unwrap();
-        let (nfd, _) = font.render("Ac\u{327}a\u{303}o", 7).unwrap();
+        let nfc = font.render("Ação", 7).unwrap().bitmap;
+        let nfd = font.render("Ac\u{327}a\u{303}o", 7).unwrap().bitmap;
         assert_eq!(nfc, nfd);
     }
 
@@ -465,7 +521,17 @@ mod tests {
     fn accented_lines_get_room_above() {
         let font = Font::load("pixel", Path::new("")).unwrap();
         // The Á line starts 3 rows lower: a 2 row acute and a blank row.
-        let (bm, _) = font.render("A\nÁ", 7).unwrap();
+        let bm = font.render("A\nÁ", 7).unwrap().bitmap;
         assert_eq!(bm.height, 10 + 3 + 7);
+    }
+
+    #[test]
+    fn cap_top_follows_the_first_line() {
+        let font = Font::load("pixel", Path::new("")).unwrap();
+        assert_eq!(font.render("H", 7).unwrap().cap_top, 0);
+        // Lowercase starts 2 rows below the cap line, an acute on a capital 3 above.
+        assert_eq!(font.render("ace", 7).unwrap().cap_top, -2);
+        assert_eq!(font.render("Á", 14).unwrap().cap_top, 6);
+        assert_eq!(font.metrics(16), (14, 4));
     }
 }

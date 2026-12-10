@@ -60,6 +60,57 @@ impl Bitmap {
         }
     }
 
+    /// Fills a rectangle with rounded corners, clipped to the bitmap.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Left edge in dots. May be negative.
+    /// * `y` - Top edge in dots. May be negative.
+    /// * `w` - Width in dots.
+    /// * `h` - Height in dots.
+    /// * `r` - Corner radius in dots, limited to half the shorter side.
+    /// * `value` - Coverage to set.
+    pub fn fill_round_rect(&mut self, x: i64, y: i64, w: i64, h: i64, r: i64, value: u8) {
+        let r = r.min(w / 2).min(h / 2).max(0);
+        for row in 0..h {
+            // Rows into the corner, counted from the rectangle's edge.
+            let depth = if row < r {
+                r - row
+            } else if row >= h - r {
+                row - (h - r) + 1
+            } else {
+                0
+            };
+            let inset = if depth == 0 {
+                0
+            } else {
+                let (rf, dy) = (r as f64, depth as f64 - 0.5);
+                (rf - (rf * rf - dy * dy).max(0.0).sqrt()).round() as i64
+            };
+            self.fill_rect(x + inset, y + row, w - 2 * inset, 1, value);
+        }
+    }
+
+    /// Draws a frame along the inside of a rectangle, with rounded corners.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Left edge in dots.
+    /// * `y` - Top edge in dots.
+    /// * `w` - Width in dots.
+    /// * `h` - Height in dots.
+    /// * `t` - Line thickness in dots.
+    /// * `r` - Outer corner radius in dots.
+    pub fn frame(&mut self, x: i64, y: i64, w: i64, h: i64, t: i64, r: i64) {
+        if t <= 0 {
+            return;
+        }
+        let mut ring = Bitmap::new(self.width, self.height);
+        ring.fill_round_rect(x, y, w, h, r, 255);
+        ring.fill_round_rect(x + t, y + t, w - 2 * t, h - 2 * t, (r - t).max(0), 0);
+        self.draw(&ring, 0, 0);
+    }
+
     /// Draws another bitmap on top, keeping the darker value at each dot.
     ///
     /// # Arguments
@@ -172,6 +223,19 @@ impl Bitmap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_rounds_its_corners() {
+        let mut bm = Bitmap::new(10, 10);
+        bm.frame(0, 0, 10, 10, 1, 3);
+        assert_eq!(bm.get(0, 0), 0);
+        assert_eq!(bm.get(0, 5), 255);
+        assert_eq!(bm.get(5, 0), 255);
+        assert_eq!(bm.get(5, 5), 0);
+        let mut square = Bitmap::new(4, 4);
+        square.frame(0, 0, 4, 4, 1, 0);
+        assert_eq!((square.get(0, 0), square.get(1, 1)), (255, 0));
+    }
 
     #[test]
     fn draw_clips_and_keeps_darker() {

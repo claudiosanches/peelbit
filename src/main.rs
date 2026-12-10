@@ -1,6 +1,8 @@
 //! peelbit: print-ready label PNGs for thermal label printers.
 
 mod bitmap;
+mod block;
+mod codes;
 mod config;
 mod icons;
 mod layout;
@@ -13,17 +15,19 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use crate::bitmap::Bitmap;
-use crate::config::{Config, IconOptions, Item, Label, TextPosition};
+use crate::block::{IconKey, Renderer, icon_key};
+use crate::config::{Block, Config, Graphic, IconOptions, Kind, Label};
 use crate::layout::Layout;
 use crate::text::Font;
 
-/// Lays out icons and text on labels and writes them as PNGs at the printer's exact resolution.
+/// Lays out icons, text, QR codes, barcodes and tables on labels and writes them as
+/// PNGs at the printer's exact resolution.
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -83,16 +87,19 @@ fn run(cli: Cli) -> Result<()> {
         eprintln!("warning: the label is wider than the {head} mm print head");
     }
 
-    let mut unique: Vec<&Item> = Vec::new();
+    let mut unique: Vec<&Block> = Vec::new();
     for item in &cfg.items {
         if !unique.contains(&item) {
             unique.push(item);
         }
     }
-    let rendered = render_items(&unique, &cfg, &base, &label)?;
+    let rendered = render_items(&unique, &cfg, &base, &label, &layout)?;
+    for warning in &rendered.warnings {
+        eprintln!("warning: {warning}");
+    }
     let contents = &rendered.contents;
     let too_big = contents
-        .values()
+        .iter()
         .any(|c| c.bitmap.width as f64 > layout.cell_w || c.bitmap.height as f64 > layout.cell_h);
     if too_big {
         eprintln!(
@@ -101,15 +108,20 @@ fn run(cli: Cli) -> Result<()> {
             label.mm(layout.cell_h)
         );
     }
+    let slots: Vec<usize> = cfg
+        .items
+        .iter()
+        .map(|item| unique.iter().position(|u| *u == item).unwrap_or(0))
+        .collect();
 
     let out = cli.out.unwrap_or_else(|| cfg.output.dir.clone());
     prepare_out(&out)?;
-    let labels = write_labels(&cfg, &layout, &label, contents, &out)?;
-    write_items(&cfg, &layout, &label, &unique, contents, &out)?;
+    let labels = write_labels(&cfg, &layout, &label, contents, &slots, &out)?;
+    write_items(&cfg, &layout, &label, contents, &out)?;
     output::write_preview(&labels, cfg.output.preview_scale, &out.join("preview.png"))?;
 
     let side = contents
-        .values()
+        .iter()
         .map(|c| c.bitmap.width.max(c.bitmap.height))
         .max()
         .unwrap_or(0);
@@ -177,71 +189,100 @@ fn list() -> Result<()> {
     Ok(())
 }
 
-/// Rendered items and the scales they used.
-struct Rendered<'a> {
-    /// Content per unique item.
-    contents: HashMap<&'a Item, Content>,
+/// Rendered items and what the summary reports.
+struct Rendered {
+    /// Content per unique item, in the order of the unique list.
+    contents: Vec<Content>,
     /// Printer dots per pixel of pixel icons, if any were used.
     icon_dots: Option<u32>,
     /// Printer dots per pixel of the pixel font, if it was used.
     text_dots: Option<u32>,
+    /// Problems worth reporting that did not stop the run.
+    warnings: Vec<String>,
 }
 
-/// Renders every unique item.
+/// Renders every unique item into a cell.
 ///
 /// # Arguments
 ///
 /// * `items` - The items, without duplicates.
-/// * `cfg` - The config, for its icon and text options.
+/// * `cfg` - The config, for its defaults.
 /// * `base` - Folder that local files are relative to.
 /// * `label` - The label, for converting millimeters to dots.
+/// * `layout` - Cell geometry, for the space each item gets.
 ///
 /// # Errors
 ///
-/// If an item is empty, or its icon or text cannot be rendered.
-fn render_items<'a>(
-    items: &[&'a Item],
+/// If an icon or font cannot be loaded, or a block cannot be drawn.
+fn render_items(
+    items: &[&Block],
     cfg: &Config,
     base: &Path,
     label: &Label,
-) -> Result<Rendered<'a>> {
-    let mut names: Vec<&str> = Vec::new();
+    layout: &Layout,
+) -> Result<Rendered> {
+    // Icon names per size, in first-seen order.
+    let mut sizes: Vec<(u64, Vec<&str>)> = Vec::new();
+    let mut needs_font = false;
     for item in items {
-        if let Some(icon) = item.icon()
-            && !names.contains(&icon)
-        {
-            names.push(icon);
+        item.walk(&mut |block| {
+            let spec = block.spec();
+            match block.kind() {
+                Ok(Kind::Graphic(Graphic::Icon(name), text)) => {
+                    needs_font |= text.is_some();
+                    let size = spec.size_mm.unwrap_or(cfg.icons.size_mm).to_bits();
+                    let pos = sizes.iter().position(|(s, _)| *s == size);
+                    let names = match pos {
+                        Some(i) => &mut sizes[i].1,
+                        None => {
+                            sizes.push((size, Vec::new()));
+                            &mut sizes.last_mut().unwrap().1
+                        }
+                    };
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+                Ok(Kind::Graphic(_, text)) => needs_font |= text.is_some(),
+                Ok(Kind::Text(_) | Kind::Table(_)) => needs_font = true,
+                _ => {}
+            }
+        });
+    }
+    let mut icons: HashMap<IconKey, Bitmap> = HashMap::new();
+    let mut icon_dots = None;
+    for (size, names) in &sizes {
+        let opts = IconOptions {
+            size_mm: f64::from_bits(*size),
+            ..cfg.icons.clone()
+        };
+        let built = icons::build(names, &opts, base, label)?;
+        icon_dots = icon_dots.or(built.dots);
+        for (name, bm) in built.bitmaps {
+            icons.insert(icon_key(&name, opts.size_mm), bm);
         }
     }
-    let icons = icons::build(&names, &cfg.icons, base, label)?;
-    let font = match items.iter().any(|i| i.text().is_some()) {
+    let font = match needs_font {
         true => Some(Font::load(&cfg.text.font, base)?),
         false => None,
     };
-    let cap = label.dots(cfg.text.size_mm);
-    let spacing = label.dots(cfg.text.spacing_mm);
 
-    let mut contents = HashMap::new();
+    let mut renderer = Renderer {
+        cfg,
+        label,
+        icons: &icons,
+        font: font.as_ref(),
+        text_dots: None,
+        warnings: Vec::new(),
+    };
+    let (cell_w, cell_h) = (layout.cell_w.floor() as u32, layout.cell_h.floor() as u32);
+    let mut contents = Vec::new();
     let mut used: Vec<String> = Vec::new();
-    let mut text_dots = None;
     for item in items {
-        let icon = item.icon().map(|name| &icons.bitmaps[name]);
-        let text = match (item.text(), &font) {
-            (Some(text), Some(font)) => {
-                let (bm, dots) = font
-                    .render(text, cap)
-                    .with_context(|| format!("text {text:?}"))?;
-                text_dots = text_dots.or(dots);
-                Some(bm)
-            }
-            _ => None,
-        };
-        let bitmap = match (icon, &text) {
-            (Some(icon), Some(text)) => combine(icon, text, cfg.text.position, spacing),
-            (Some(icon), None) => icon.clone(),
-            (None, Some(text)) => text.clone(),
-            (None, None) => bail!("an item has neither icon nor text"),
-        };
+        let bitmap = renderer.render(item, cell_w, cell_h).with_context(|| {
+            let i = cfg.items.iter().position(|x| x == *item).unwrap_or(0);
+            format!("items[{i}]")
+        })?;
         let stem = item_stem(item);
         let mut name = stem.clone();
         let mut n = 2;
@@ -250,75 +291,77 @@ fn render_items<'a>(
             n += 1;
         }
         used.push(name.clone());
-        contents.insert(*item, Content { name, bitmap });
+        contents.push(Content { name, bitmap });
     }
     Ok(Rendered {
         contents,
-        icon_dots: icons.dots,
-        text_dots,
+        icon_dots,
+        text_dots: renderer.text_dots,
+        warnings: renderer.warnings,
     })
 }
 
-/// Puts text below or right of an icon, centered on the other axis.
-///
-/// # Arguments
-///
-/// * `icon` - The icon.
-/// * `text` - The rendered text.
-/// * `position` - Where the text goes.
-/// * `spacing` - Dots between icon and text.
-fn combine(icon: &Bitmap, text: &Bitmap, position: TextPosition, spacing: u32) -> Bitmap {
-    let center = |outer: u32, inner: u32| ((outer - inner) / 2) as i64;
-    match position {
-        TextPosition::Below => {
-            let w = icon.width.max(text.width);
-            let mut bm = Bitmap::new(w, icon.height + spacing + text.height);
-            bm.draw(icon, center(w, icon.width), 0);
-            bm.draw(text, center(w, text.width), (icon.height + spacing) as i64);
-            bm
-        }
-        TextPosition::Right => {
-            let h = icon.height.max(text.height);
-            let mut bm = Bitmap::new(icon.width + spacing + text.width, h);
-            bm.draw(icon, 0, center(h, icon.height));
-            bm.draw(text, (icon.width + spacing) as i64, center(h, text.height));
-            bm
-        }
-    }
-}
-
-/// Returns a file name for an item, from its icon name and text.
+/// Returns a file name for an item, from its icons, text and codes.
 ///
 /// `material-rounded:home` gives `home`, `icons/esc.svg` gives `esc`, and the
 /// text `HDMI 1` gives `hdmi-1`. Accents are dropped: `Música` gives `musica`.
+/// A QR code adds `qr`, a barcode its data, a table its first cell.
 ///
 /// # Arguments
 ///
 /// * `item` - The item.
-fn item_stem(item: &Item) -> String {
-    let mut parts = Vec::new();
-    if let Some(icon) = item.icon() {
-        let icon = icon.rsplit_once(':').map_or(icon, |(_, name)| name);
-        let stem = Path::new(icon)
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned());
-        parts.push(stem.unwrap_or_else(|| icon.to_string()));
+fn item_stem(item: &Block) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    item.walk(&mut |block| {
+        let spec = block.spec();
+        if let Some(icon) = &spec.icon {
+            let icon = icon
+                .rsplit_once(':')
+                .map_or(icon.as_str(), |(_, name)| name);
+            let stem = Path::new(icon)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned());
+            parts.push(stem.unwrap_or_else(|| icon.to_string()));
+        }
+        if spec.qr.is_some() {
+            parts.push("qr".into());
+        }
+        let first_cell = spec
+            .table
+            .as_ref()
+            .map(|rows| rows.iter().flatten().next().map_or("table", String::as_str));
+        for text in [spec.barcode.as_deref(), spec.text.as_deref(), first_cell]
+            .into_iter()
+            .flatten()
+        {
+            let slug = slugify(text);
+            parts.push(if slug.is_empty() { "text".into() } else { slug });
+        }
+    });
+    let mut stem = parts.join("-");
+    if stem.len() > 48 {
+        let cut = stem[..48].rfind('-').unwrap_or(48);
+        stem.truncate(cut);
     }
-    if let Some(text) = item.text() {
-        let slug: String = text
-            .to_lowercase()
-            .nfd()
-            .filter(|&c| !is_combining_mark(c))
-            .map(|c| if c.is_alphanumeric() { c } else { '-' })
-            .collect();
-        let slug = slug
-            .split('-')
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("-");
-        parts.push(if slug.is_empty() { "text".into() } else { slug });
-    }
-    parts.join("-")
+    if stem.is_empty() { "item".into() } else { stem }
+}
+
+/// Turns text into lowercase ASCII words joined by dashes.
+///
+/// # Arguments
+///
+/// * `text` - The text.
+fn slugify(text: &str) -> String {
+    let slug: String = text
+        .to_lowercase()
+        .nfd()
+        .filter(|&c| !is_combining_mark(c))
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    slug.split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 /// Creates the output folders and removes PNGs left by an earlier run.
@@ -356,7 +399,8 @@ fn prepare_out(out: &Path) -> Result<()> {
 /// * `cfg` - The config.
 /// * `layout` - Label and cell geometry.
 /// * `label` - The label, for its dpi.
-/// * `contents` - Rendered content per item.
+/// * `contents` - Rendered content per unique item.
+/// * `slots` - For each item in the config, its index in `contents`.
 /// * `out` - The output folder.
 ///
 /// # Errors
@@ -366,17 +410,20 @@ fn write_labels(
     cfg: &Config,
     layout: &Layout,
     label: &Label,
-    contents: &HashMap<&Item, Content>,
+    contents: &[Content],
+    slots: &[usize],
     out: &Path,
 ) -> Result<Vec<Bitmap>> {
-    let sequence: Vec<&Item> = (0..cfg.copies).flat_map(|_| &cfg.items).collect();
+    let sequence: Vec<usize> = (0..cfg.copies)
+        .flat_map(|_| slots.iter().copied())
+        .collect();
     let mut labels = Vec::new();
     for (n, page) in sequence.chunks(layout.cells()).enumerate() {
         let mut bm = Bitmap::new(layout.width, layout.height);
         for (k, item) in page.iter().enumerate() {
             Layout::place(
                 &mut bm,
-                &contents[item].bitmap,
+                &contents[*item].bitmap,
                 layout.cell(k),
                 cfg.grid.invert,
             );
@@ -398,8 +445,7 @@ fn write_labels(
 /// * `cfg` - The config.
 /// * `layout` - Label and cell geometry, for the block size in reverse video.
 /// * `label` - The label, for its dpi.
-/// * `unique` - The items, without duplicates.
-/// * `contents` - Rendered content per item.
+/// * `contents` - Rendered content per unique item.
 /// * `out` - The output folder.
 ///
 /// # Errors
@@ -409,12 +455,10 @@ fn write_items(
     cfg: &Config,
     layout: &Layout,
     label: &Label,
-    unique: &[&Item],
-    contents: &HashMap<&Item, Content>,
+    contents: &[Content],
     out: &Path,
 ) -> Result<()> {
-    for item in unique {
-        let content = &contents[item];
+    for content in contents {
         let mut bm = if cfg.grid.invert {
             let (w, h) = (layout.cell_w.round() as i64, layout.cell_h.round() as i64);
             let mut block = Bitmap::new(w as u32, h as u32);

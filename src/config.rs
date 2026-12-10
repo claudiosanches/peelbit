@@ -16,7 +16,7 @@ pub struct Config {
     /// Label size and printer resolution.
     pub label: LabelSpec,
     /// What goes in the cells, in order.
-    pub items: Vec<Item>,
+    pub items: Vec<Block>,
     /// How many times the item list repeats.
     #[serde(default = "one")]
     pub copies: usize,
@@ -29,6 +29,9 @@ pub struct Config {
     /// Font, size and placement of text.
     #[serde(default)]
     pub text: TextOptions,
+    /// Defaults for borders, lines, padding and gaps.
+    #[serde(default)]
+    pub style: StyleOptions,
     /// What gets written.
     #[serde(default)]
     pub output: OutputOptions,
@@ -140,40 +143,418 @@ pub fn presets() -> Result<BTreeMap<String, LabelTable>> {
     toml::from_str(PRESETS).context("built-in presets")
 }
 
-/// One cell's content: an icon name, or a table.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash)]
-#[serde(untagged)]
-pub enum Item {
+/// One block of content: an icon name, or a table of fields.
+///
+/// A block is one cell's content. Rows and columns hold more blocks, so a cell can
+/// be laid out as a tree.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Block {
     /// An icon name, as in `items = ["mic_off"]`.
     Icon(String),
-    /// A table, as in `items = [{ icon = "mic_off", text = "MIC" }]`.
-    Table(ItemTable),
+    /// A table of fields, as in `{ icon = "mic_off", text = "MIC" }`.
+    Spec(Box<Spec>),
 }
 
-/// One cell's content written as a table.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
-#[serde(deny_unknown_fields)]
-pub struct ItemTable {
-    /// Icon name, as for a plain string item.
+impl<'de> Deserialize<'de> for Block {
+    /// Reads a string as an icon name and a table as a [`Spec`], keeping the
+    /// table's own error messages, which an untagged enum would replace.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        /// Visits the two shapes a block can have.
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = Block;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an icon name or a table of block fields")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Block, E> {
+                Ok(Block::Icon(v.to_string()))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Block, A::Error> {
+                let de = serde::de::value::MapAccessDeserializer::new(map);
+                Spec::deserialize(de).map(|spec| Block::Spec(Box::new(spec)))
+            }
+        }
+        d.deserialize_any(Visitor)
+    }
+}
+
+/// A block written as a table. Which content field is set decides what it draws.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, default)]
+pub struct Spec {
+    /// Icon name.
     pub icon: Option<String>,
-    /// Text, one line per `\n`.
+    /// Data for a QR code.
+    pub qr: Option<String>,
+    /// Data for a barcode.
+    pub barcode: Option<String>,
+    /// Text, one line per `\n`. Alone, or as a caption of an icon, QR code or barcode.
     pub text: Option<String>,
+    /// Rows of text cells.
+    pub table: Option<Vec<Vec<String>>>,
+    /// Blocks side by side.
+    pub row: Option<Vec<Block>>,
+    /// Blocks stacked top to bottom.
+    pub column: Option<Vec<Block>>,
+    /// A straight line: vertical in a row, horizontal anywhere else.
+    pub line: bool,
+    /// Icon box, QR code side or barcode height. Text size for a text-only block.
+    pub size_mm: Option<f64>,
+    /// Height of a capital letter, overriding `text.size_mm`.
+    pub text_size_mm: Option<f64>,
+    /// Where text goes next to an icon, QR code or barcode.
+    pub position: Option<TextPosition>,
+    /// Barcode type.
+    pub symbology: Option<Symbology>,
+    /// QR code error correction.
+    pub ecc: Option<Ecc>,
+    /// Blank modules kept around a QR code or barcode.
+    pub quiet: Option<u32>,
+    /// Which table lines are drawn.
+    pub lines: Option<TableLines>,
+    /// Space between the blocks of a row or column.
+    pub gap_mm: Option<f64>,
+    /// Cross-axis alignment in a row or column, or text alignment in table cells.
+    pub align: Option<Align>,
+    /// Frame the block. On its own it frames the cell; in a row it spans the
+    /// row's height, in a column the column's width.
+    pub border: bool,
+    /// Reverse video: fill the block's box, sized like a border, and cut the content out.
+    pub invert: bool,
+    /// In a row or column, take a share of the space the fixed blocks leave.
+    pub grow: bool,
+    /// Thickness of borders, table lines and lines.
+    pub line_mm: Option<f64>,
+    /// Corner radius of a border or inverted block.
+    pub radius_mm: Option<f64>,
+    /// Space inside a border, inverted block or table cell, or around a plain block.
+    pub padding_mm: Option<f64>,
 }
 
-impl Item {
-    /// Returns the icon name, if the item has one.
-    pub fn icon(&self) -> Option<&str> {
+/// What a block draws, worked out from its fields.
+pub enum Kind<'a> {
+    /// An icon, QR code or barcode, with optional text.
+    Graphic(Graphic<'a>, Option<&'a str>),
+    /// Text alone.
+    Text(&'a str),
+    /// A table of text cells.
+    Table(&'a [Vec<String>]),
+    /// Blocks side by side.
+    Row(&'a [Block]),
+    /// Blocks stacked.
+    Column(&'a [Block]),
+    /// A straight line.
+    Line,
+}
+
+/// The graphic part of a block.
+#[derive(Clone, Copy)]
+pub enum Graphic<'a> {
+    /// An icon name.
+    Icon(&'a str),
+    /// QR code data.
+    Qr(&'a str),
+    /// Barcode data.
+    Barcode(&'a str),
+}
+
+impl Block {
+    /// Returns the block's fields, defaults for a plain icon name.
+    pub fn spec(&self) -> std::borrow::Cow<'_, Spec> {
         match self {
-            Item::Icon(name) => Some(name),
-            Item::Table(t) => t.icon.as_deref(),
+            Block::Icon(name) => std::borrow::Cow::Owned(Spec {
+                icon: Some(name.clone()),
+                ..Spec::default()
+            }),
+            Block::Spec(spec) => std::borrow::Cow::Borrowed(spec),
         }
     }
 
-    /// Returns the text, if the item has any.
-    pub fn text(&self) -> Option<&str> {
+    /// Works out what the block draws.
+    ///
+    /// # Errors
+    ///
+    /// If it sets no content field, or two that do not go together.
+    pub fn kind(&self) -> Result<Kind<'_>> {
+        let spec = match self {
+            Block::Icon(name) => return Ok(Kind::Graphic(Graphic::Icon(name), None)),
+            Block::Spec(spec) => spec,
+        };
+        let mut found: Vec<(&str, Kind)> = Vec::new();
+        let text = spec.text.as_deref();
+        if let Some(v) = &spec.icon {
+            found.push(("icon", Kind::Graphic(Graphic::Icon(v), text)));
+        }
+        if let Some(v) = &spec.qr {
+            found.push(("qr", Kind::Graphic(Graphic::Qr(v), text)));
+        }
+        if let Some(v) = &spec.barcode {
+            found.push(("barcode", Kind::Graphic(Graphic::Barcode(v), text)));
+        }
+        if let Some(v) = &spec.table {
+            found.push(("table", Kind::Table(v)));
+        }
+        if let Some(v) = &spec.row {
+            found.push(("row", Kind::Row(v)));
+        }
+        if let Some(v) = &spec.column {
+            found.push(("column", Kind::Column(v)));
+        }
+        if spec.line {
+            found.push(("line", Kind::Line));
+        }
+        if found.len() > 1 {
+            let names: Vec<&str> = found.iter().map(|(n, _)| *n).collect();
+            bail!(
+                "a block takes one of icon, qr, barcode, table, row, column or line, this one has {}",
+                names.join(" and ")
+            );
+        }
+        match (found.pop(), text) {
+            (Some((_, kind @ Kind::Graphic(..))), _) => Ok(kind),
+            (Some((name, _)), Some(_)) => {
+                bail!("text goes alone or with icon, qr or barcode, not with {name}")
+            }
+            (Some((_, kind)), None) => Ok(kind),
+            (None, Some(text)) => Ok(Kind::Text(text)),
+            (None, None) => {
+                bail!("a block needs one of icon, text, qr, barcode, table, row, column or line")
+            }
+        }
+    }
+
+    /// Returns the blocks inside a row or column.
+    pub fn children(&self) -> &[Block] {
         match self {
-            Item::Icon(_) => None,
-            Item::Table(t) => t.text.as_deref(),
+            Block::Spec(spec) => spec
+                .row
+                .as_deref()
+                .or(spec.column.as_deref())
+                .unwrap_or(&[]),
+            Block::Icon(_) => &[],
+        }
+    }
+
+    /// Calls `f` on this block and every block inside it.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - Called once per block, parents before children.
+    pub fn walk<'a>(&'a self, f: &mut impl FnMut(&'a Block)) {
+        f(self);
+        for child in self.children() {
+            child.walk(f);
+        }
+    }
+
+    /// Checks that every field fits the block's kind, here and in nested blocks.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Where the block is, as in `items[2].row[0]`, for error messages.
+    /// * `in_stack` - Whether the block is inside a row or column.
+    ///
+    /// # Errors
+    ///
+    /// If the block has no content, conflicting content, a field its kind does
+    /// not use, or a size below zero.
+    pub fn validate(&self, path: &str, in_stack: bool) -> Result<()> {
+        let kind = self.kind().with_context(|| path.to_string())?;
+        let spec = self.spec();
+        let (name, has_text) = match kind {
+            Kind::Graphic(Graphic::Icon(_), text) => ("icon", text.is_some()),
+            Kind::Graphic(Graphic::Qr(_), text) => ("qr", text.is_some()),
+            Kind::Graphic(Graphic::Barcode(_), text) => ("barcode", text.is_some()),
+            Kind::Text(_) => ("text", true),
+            Kind::Table(_) => ("table", false),
+            Kind::Row(_) => ("row", false),
+            Kind::Column(_) => ("column", false),
+            Kind::Line => ("line", false),
+        };
+        let graphic = matches!(kind, Kind::Graphic(..));
+        let container = matches!(kind, Kind::Row(_) | Kind::Column(_));
+        let is = |kinds: &[&str]| kinds.contains(&name);
+        let decorated = spec.border || spec.invert;
+        let rules: [(&str, bool, bool); 11] = [
+            ("symbology", spec.symbology.is_some(), is(&["barcode"])),
+            ("ecc", spec.ecc.is_some(), is(&["qr"])),
+            ("quiet", spec.quiet.is_some(), is(&["qr", "barcode"])),
+            ("lines", spec.lines.is_some(), is(&["table"])),
+            ("gap_mm", spec.gap_mm.is_some(), container),
+            ("align", spec.align.is_some(), container || is(&["table"])),
+            ("position", spec.position.is_some(), graphic && has_text),
+            ("size_mm", spec.size_mm.is_some(), graphic || is(&["text"])),
+            (
+                "text_size_mm",
+                spec.text_size_mm.is_some(),
+                has_text || is(&["table"]),
+            ),
+            (
+                "line_mm",
+                spec.line_mm.is_some(),
+                spec.border || is(&["table", "line"]),
+            ),
+            ("radius_mm", spec.radius_mm.is_some(), decorated),
+        ];
+        for (field, set, allowed) in rules {
+            if set && !allowed {
+                bail!("{path}: {field} does not apply to a {name} block");
+            }
+        }
+        if spec.grow && !in_stack {
+            bail!("{path}: grow only works inside a row or column");
+        }
+        let sizes = [
+            ("size_mm", spec.size_mm),
+            ("text_size_mm", spec.text_size_mm),
+            ("gap_mm", spec.gap_mm),
+            ("line_mm", spec.line_mm),
+            ("radius_mm", spec.radius_mm),
+            ("padding_mm", spec.padding_mm),
+        ];
+        for (field, value) in sizes {
+            if value.is_some_and(|v| !v.is_finite() || v < 0.0) {
+                bail!("{path}: {field} must be zero or more");
+            }
+        }
+        match kind {
+            Kind::Table(rows) if rows.iter().all(Vec::is_empty) => {
+                bail!("{path}: the table has no cells")
+            }
+            Kind::Row(blocks) | Kind::Column(blocks) if blocks.is_empty() => {
+                bail!("{path}: no blocks inside")
+            }
+            _ => {}
+        }
+        for (i, child) in self.children().iter().enumerate() {
+            child.validate(&format!("{path}.{name}[{i}]"), true)?;
+        }
+        Ok(())
+    }
+}
+
+/// Barcode types.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Symbology {
+    /// Code 128: any printable ASCII. Digits are packed two per symbol.
+    #[default]
+    Code128,
+    /// Code 39: A to Z, 0 to 9, space and `- . $ / + %`.
+    Code39,
+    /// Code 93: like Code 39, denser.
+    Code93,
+    /// EAN-13: 12 digits, or 13 with the check digit.
+    Ean13,
+    /// EAN-8: 7 digits, or 8 with the check digit.
+    Ean8,
+    /// UPC-A: 11 digits, or 12 with the check digit.
+    Upca,
+    /// Interleaved 2 of 5: digits. An odd count gets a check digit.
+    Itf,
+    /// Codabar: digits and `- $ : / . +`, between start and stop letters A to D.
+    Codabar,
+}
+
+impl Symbology {
+    /// Returns the name used in configs.
+    pub fn name(self) -> &'static str {
+        match self {
+            Symbology::Code128 => "code128",
+            Symbology::Code39 => "code39",
+            Symbology::Code93 => "code93",
+            Symbology::Ean13 => "ean13",
+            Symbology::Ean8 => "ean8",
+            Symbology::Upca => "upca",
+            Symbology::Itf => "itf",
+            Symbology::Codabar => "codabar",
+        }
+    }
+
+    /// Describes the data the symbology accepts, for error messages.
+    pub fn accepts(self) -> &'static str {
+        match self {
+            Symbology::Code128 => "printable ASCII",
+            Symbology::Code39 => "A to Z, 0 to 9, space and - . $ / + %",
+            Symbology::Code93 => "A to Z, 0 to 9, space and - . $ / + %",
+            Symbology::Ean13 => "12 digits, or 13 with the check digit",
+            Symbology::Ean8 => "7 digits, or 8 with the check digit",
+            Symbology::Upca => "11 digits, or 12 with the check digit",
+            Symbology::Itf => "digits",
+            Symbology::Codabar => "digits and - $ : / . + between start and stop letters A to D",
+        }
+    }
+}
+
+/// QR code error correction: how much damage the code survives, against its size.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Ecc {
+    /// About 7%.
+    Low,
+    /// About 15%.
+    #[default]
+    Medium,
+    /// About 25%.
+    Quartile,
+    /// About 30%.
+    High,
+}
+
+/// Which lines a table draws.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum TableLines {
+    /// A frame and lines between every cell.
+    #[default]
+    All,
+    /// Lines between cells, no frame.
+    Inner,
+    /// A frame only.
+    Outer,
+    /// Lines between rows only.
+    Rows,
+    /// No lines.
+    None,
+}
+
+/// Alignment across a row or column, or of text in table cells.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    /// Top in a row, left in a column or table.
+    Start,
+    /// Centered.
+    #[default]
+    Center,
+    /// Bottom in a row, right in a column or table.
+    End,
+}
+
+/// Defaults for borders, lines, padding and gaps.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct StyleOptions {
+    /// Thickness of borders, table lines and lines.
+    pub line_mm: f64,
+    /// Corner radius of borders and inverted blocks.
+    pub radius_mm: f64,
+    /// Space inside borders, inverted blocks and table cells.
+    pub padding_mm: f64,
+    /// Space between the blocks of a row or column.
+    pub gap_mm: f64,
+}
+
+impl Default for StyleOptions {
+    fn default() -> Self {
+        Self {
+            line_mm: 0.25,
+            radius_mm: 0.0,
+            padding_mm: 0.5,
+            gap_mm: 1.0,
         }
     }
 }
@@ -253,7 +634,7 @@ impl std::fmt::Display for Weight {
 }
 
 /// Where icons come from and how big they are.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct IconOptions {
     /// pixel, material-rounded, material-sharp, material-outlined or phosphor.
@@ -371,6 +752,10 @@ pub fn load(path: &Path) -> Result<Config> {
     if cfg.items.is_empty() {
         bail!("{}: no items listed", path.display());
     }
+    for (i, item) in cfg.items.iter().enumerate() {
+        item.validate(&format!("items[{i}]"), false)
+            .with_context(|| format!("in {}", path.display()))?;
+    }
     Ok(cfg)
 }
 
@@ -385,7 +770,7 @@ pub fn load(path: &Path) -> Result<Config> {
 ///
 /// If the script fails or does not return a table matching the schema.
 fn from_lua(source: &str, path: &Path) -> Result<Config> {
-    use mlua::{Lua, LuaSerdeExt, Value};
+    use mlua::{Lua, Value};
     let lua = Lua::new();
     let value: Value = lua
         .load(source)
@@ -395,7 +780,12 @@ fn from_lua(source: &str, path: &Path) -> Result<Config> {
     if !value.is_table() {
         bail!("the script must return a table");
     }
-    lua.from_value(value).map_err(|e| anyhow!("{e}"))
+    let de = mlua::serde::Deserializer::new(value);
+    serde_path_to_error::deserialize(de).map_err(|e| {
+        let inner = e.inner().to_string();
+        let inner = inner.strip_prefix("deserialize error: ").unwrap_or(&inner);
+        anyhow!("{}: {inner}", e.path())
+    })
 }
 
 #[cfg(test)]
@@ -455,6 +845,45 @@ mod tests {
         assert_eq!(
             lua_cfg.label.resolve().unwrap(),
             toml_cfg.label.resolve().unwrap()
+        );
+    }
+
+    /// Parses one item and validates it.
+    ///
+    /// # Arguments
+    ///
+    /// * `item` - The item as a TOML inline table.
+    fn check(item: &str) -> Result<()> {
+        let cfg: Config = toml::from_str(&format!("label = 'x'\nitems = [{item}]"))?;
+        cfg.items[0].validate("items[0]", false)
+    }
+
+    #[test]
+    fn blocks_are_validated() {
+        assert!(check("{ row = [{ qr = 'x' }, { table = [['a']] }] }").is_ok());
+        assert!(check("{ barcode = '1', text = '1', symbology = 'ean13' }").is_ok());
+        let err = |item: &str| format!("{:#}", check(item).unwrap_err());
+        assert!(err("{ row = [{ qrr = 'x' }] }").contains("unknown field `qrr`"));
+        assert!(err("{ qr = 'x', icon = 'y' }").contains("icon and qr"));
+        assert!(err("{ text = 'x', ecc = 'high' }").contains("ecc does not apply to a text block"));
+        assert!(err("{ table = [['a']], text = 'x' }").contains("not with table"));
+        assert!(err("{ text = 'x', grow = true }").contains("grow only works"));
+        assert!(
+            err("{ column = [{ text = 'a' }, { size_mm = 2 }] }").contains("items[0].column[1]")
+        );
+        assert!(err("{ row = [] }").contains("no blocks inside"));
+    }
+
+    #[test]
+    fn lua_errors_name_the_field() {
+        let err = from_lua(
+            "return { label = 'x', items = { { column = { { barcode = 123 } } } } }",
+            Path::new("test.lua"),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().starts_with("items[0].column[0].barcode:"),
+            "{err}"
         );
     }
 

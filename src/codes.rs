@@ -1,0 +1,247 @@
+//! QR codes and barcodes, drawn with whole printer dots per module.
+
+use anyhow::{Result, anyhow, bail};
+use barcoders::sym::{
+    codabar::Codabar, code39::Code39, code93::Code93, code128::Code128, ean8::EAN8, ean13::EAN13,
+    tf::TF,
+};
+use qrcode::{EcLevel, QrCode};
+
+use crate::bitmap::Bitmap;
+use crate::config::{Ecc, Symbology};
+
+/// Blank modules around a QR code unless the block sets `quiet`.
+pub const QR_QUIET: u32 = 2;
+/// Blank modules on each side of a barcode unless the block sets `quiet`.
+pub const BARCODE_QUIET: u32 = 10;
+
+/// A drawn code and the dots per module it got.
+pub struct Code {
+    /// The code with its quiet zone.
+    pub bitmap: Bitmap,
+    /// Printer dots per module.
+    pub module: u32,
+}
+
+/// Draws a QR code as large as fits, or at `side` dots.
+///
+/// # Arguments
+///
+/// * `data` - The text to encode.
+/// * `ecc` - Error correction level.
+/// * `quiet` - Blank modules on each side.
+/// * `side` - Wanted side in dots, or None to fill the space.
+/// * `w` - Available width in dots.
+/// * `h` - Available height in dots.
+///
+/// # Errors
+///
+/// If the data is too long for a QR code or the code does not fit.
+pub fn qr(data: &str, ecc: Ecc, quiet: u32, side: Option<u32>, w: u32, h: u32) -> Result<Code> {
+    let level = match ecc {
+        Ecc::Low => EcLevel::L,
+        Ecc::Medium => EcLevel::M,
+        Ecc::Quartile => EcLevel::Q,
+        Ecc::High => EcLevel::H,
+    };
+    let code = QrCode::with_error_correction_level(data, level)
+        .map_err(|e| anyhow!("QR code {data:?}: {e}"))?;
+    let n = code.width() as u32;
+    let total = n + 2 * quiet;
+    let room = side.unwrap_or(w.min(h));
+    let module = room / total;
+    if module == 0 {
+        bail!(
+            "QR code {data:?} needs at least {total} dots per side and has {room}: \
+             shorten the data, lower ecc or give it more room"
+        );
+    }
+    let mut bm = Bitmap::new(total * module, total * module);
+    for (i, color) in code.to_colors().iter().enumerate() {
+        if *color == qrcode::Color::Dark {
+            let (x, y) = (
+                (i as u32 % n + quiet) * module,
+                (i as u32 / n + quiet) * module,
+            );
+            bm.fill_rect(x as i64, y as i64, module as i64, module as i64, 255);
+        }
+    }
+    Ok(Code { bitmap: bm, module })
+}
+
+/// Draws a barcode as wide as fits, with bars `height` dots tall or as tall as fits.
+///
+/// # Arguments
+///
+/// * `data` - The text to encode.
+/// * `symbology` - Barcode type.
+/// * `quiet` - Blank modules on each side.
+/// * `height` - Wanted bar height in dots, or None to fill the space.
+/// * `w` - Available width in dots.
+/// * `h` - Available height in dots.
+///
+/// # Errors
+///
+/// If the data is not valid for the symbology or the barcode does not fit.
+pub fn barcode(
+    data: &str,
+    symbology: Symbology,
+    quiet: u32,
+    height: Option<u32>,
+    w: u32,
+    h: u32,
+) -> Result<Code> {
+    let modules = encode(data, symbology).map_err(|e| {
+        anyhow!(
+            "barcode {data:?} is not valid {} ({e}), which takes {}",
+            symbology.name(),
+            symbology.accepts()
+        )
+    })?;
+    let total = modules.len() as u32 + 2 * quiet;
+    let module = w / total;
+    if module == 0 {
+        bail!(
+            "barcode {data:?} needs at least {total} dots of width and has {w}: \
+             shorten the data, use code128 for digits, or give it more room"
+        );
+    }
+    let bar_h = height.unwrap_or(h);
+    if bar_h == 0 {
+        bail!("barcode {data:?} has no height left");
+    }
+    let mut bm = Bitmap::new(total * module, bar_h);
+    for (i, &m) in modules.iter().enumerate() {
+        if m == 1 {
+            let x = (i as u32 + quiet) * module;
+            bm.fill_rect(x as i64, 0, module as i64, bar_h as i64, 255);
+        }
+    }
+    Ok(Code { bitmap: bm, module })
+}
+
+/// Encodes data as a list of modules, 1 for a bar and 0 for a space.
+///
+/// # Arguments
+///
+/// * `data` - The text to encode.
+/// * `symbology` - Barcode type.
+///
+/// # Errors
+///
+/// If the data is not valid for the symbology.
+fn encode(data: &str, symbology: Symbology) -> Result<Vec<u8>> {
+    let modules = match symbology {
+        Symbology::Code128 => Code128::new(code128_sets(data)?)?.encode(),
+        Symbology::Code39 => Code39::new(data)?.encode(),
+        Symbology::Code93 => Code93::new(data)?.encode(),
+        Symbology::Ean13 => EAN13::new(data)?.encode(),
+        Symbology::Ean8 => EAN8::new(data)?.encode(),
+        Symbology::Upca => {
+            if !matches!(data.len(), 11 | 12) {
+                bail!("UPC-A takes 11 digits, or 12 with the check digit");
+            }
+            EAN13::new(format!("0{data}"))?.encode()
+        }
+        Symbology::Itf => TF::interleaved(data)?.encode(),
+        Symbology::Codabar => Codabar::new(data)?.encode(),
+    };
+    Ok(modules)
+}
+
+/// Adds Code 128 character set switches: set C for runs of digits, B for the rest.
+///
+/// Data that already starts with a set character (À, Ɓ or Ć) is kept as written.
+///
+/// # Arguments
+///
+/// * `data` - The text to encode.
+///
+/// # Errors
+///
+/// If the data is empty or has characters outside printable ASCII.
+fn code128_sets(data: &str) -> Result<String> {
+    if data.starts_with(['À', 'Ɓ', 'Ć']) {
+        return Ok(data.to_string());
+    }
+    if data.is_empty() {
+        bail!("no data");
+    }
+    if let Some(c) = data.chars().find(|c| !(' '..='~').contains(c)) {
+        bail!("{c:?} is not printable ASCII");
+    }
+    let chars: Vec<char> = data.chars().collect();
+    let mut out = String::new();
+    let mut set = None;
+    let mut i = 0;
+    while i < chars.len() {
+        let run = chars[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let edge = i == 0 || i + run == chars.len();
+        // Set C pays off for 4 digits at either end, 6 in the middle.
+        if run >= 6 || (edge && run >= 4) {
+            let even = run - run % 2;
+            if set != Some('Ć') {
+                out.push('Ć');
+                set = Some('Ć');
+            }
+            out.extend(&chars[i..i + even]);
+            i += even;
+        } else {
+            if set != Some('Ɓ') {
+                out.push('Ɓ');
+                set = Some('Ɓ');
+            }
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code128_switches_to_set_c_for_digit_runs() {
+        assert_eq!(code128_sets("AB-12").unwrap(), "ƁAB-12");
+        assert_eq!(code128_sets("123456").unwrap(), "Ć123456");
+        assert_eq!(code128_sets("12345").unwrap(), "Ć1234Ɓ5");
+        assert_eq!(code128_sets("A1234567B").unwrap(), "ƁAĆ123456Ɓ7B");
+        assert_eq!(code128_sets("ƁKEEP").unwrap(), "ƁKEEP");
+        assert!(code128_sets("Ação").is_err());
+        for data in ["AB-12", "123456", "12345", "A1234567B", "x"] {
+            assert!(encode(data, Symbology::Code128).is_ok(), "{data}");
+        }
+    }
+
+    #[test]
+    fn qr_fills_the_space_with_whole_modules() {
+        // Version 1 is 21 modules, 25 with the quiet zone: 3 dots each in 80.
+        let code = qr("HELLO", Ecc::Medium, QR_QUIET, None, 200, 80).unwrap();
+        assert_eq!(
+            (code.module, code.bitmap.width, code.bitmap.height),
+            (3, 75, 75)
+        );
+        assert!(qr("HELLO", Ecc::Medium, QR_QUIET, None, 20, 20).is_err());
+    }
+
+    #[test]
+    fn barcode_fits_the_width() {
+        let code = barcode("12345670", Symbology::Ean8, 0, None, 200, 40).unwrap();
+        // EAN-8 is 67 modules: 2 dots each in 200.
+        assert_eq!(
+            (code.module, code.bitmap.width, code.bitmap.height),
+            (2, 134, 40)
+        );
+        assert!(barcode("123", Symbology::Ean13, 0, None, 200, 40).is_err());
+    }
+
+    #[test]
+    fn upca_is_ean13_with_a_leading_zero() {
+        assert_eq!(
+            encode("03600029145", Symbology::Upca).unwrap(),
+            encode("003600029145", Symbology::Ean13).unwrap()
+        );
+    }
+}
