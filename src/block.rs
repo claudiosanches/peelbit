@@ -1,17 +1,18 @@
-//! Lays out and draws blocks: icons, text, codes, tables, lines, rows and columns.
+//! Lays out and draws blocks: icons, images, text, codes, tables, lines, rows and columns.
 //!
 //! Each block is drawn into the space its parent gives it. Icons, text and tables
-//! keep their natural size. QR codes and barcodes grow to fill the space. A block
+//! keep their natural size. Images and codes grow to fill the space. A block
 //! with a border or in reverse video fills the whole cell on its own, and in a row
 //! or column it spans the other axis. A row or column draws its fixed blocks first
 //! and splits what is left between the ones that grow.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 
 use crate::bitmap::Bitmap;
-use crate::codes::{self, BARCODE_QUIET, QR_QUIET};
+use crate::codes::{self, BARCODE_QUIET, DATAMATRIX_QUIET, QR_QUIET};
 use crate::config::{Align, Block, Config, Graphic, Kind, Label, Spec, TableLines, TextPosition};
 use crate::text::{Font, Text};
 
@@ -38,6 +39,10 @@ pub struct Renderer<'a> {
     pub icons: &'a HashMap<IconKey, Bitmap>,
     /// The font, if any block has text.
     pub font: Option<&'a Font>,
+    /// Folder that image paths are relative to.
+    pub base: &'a Path,
+    /// Images loaded so far, by path.
+    pub images: HashMap<PathBuf, Bitmap>,
     /// Printer dots per pixel of the pixel font, once it was used.
     pub text_dots: Option<u32>,
     /// Problems worth reporting that do not stop the run.
@@ -252,6 +257,21 @@ impl Renderer<'_> {
                 let code = codes::qr(data, spec.ecc.unwrap_or_default(), quiet, size, gw, gh)?;
                 self.check_module(code.module, "QR code");
                 code.bitmap
+            }
+            Graphic::DataMatrix(data) => {
+                let quiet = spec.quiet.unwrap_or(DATAMATRIX_QUIET);
+                let code = codes::datamatrix(data, quiet, size, gw, gh)?;
+                self.check_module(code.module, "Data Matrix code");
+                code.bitmap
+            }
+            Graphic::Image(file) => {
+                let path = self.base.join(file);
+                if !self.images.contains_key(&path) {
+                    let loaded = crate::image::load(&path)?;
+                    self.images.insert(path.clone(), loaded);
+                }
+                crate::image::render(&self.images[&path], size, gw, gh, spec.dither)
+                    .with_context(|| format!("image {}", file.display()))?
             }
             Graphic::Barcode(data) => {
                 let quiet = spec.quiet.unwrap_or(BARCODE_QUIET);
@@ -538,7 +558,9 @@ fn grows(block: &Block) -> bool {
         return true;
     }
     match block.kind() {
-        Ok(Kind::Graphic(Graphic::Qr(_), _)) => spec.size_mm.is_none(),
+        Ok(Kind::Graphic(Graphic::Qr(_) | Graphic::DataMatrix(_) | Graphic::Image(_), _)) => {
+            spec.size_mm.is_none()
+        }
         Ok(Kind::Graphic(Graphic::Barcode(_), _)) => true,
         Ok(Kind::Row(blocks) | Kind::Column(blocks)) => blocks.iter().any(grows),
         _ => false,
@@ -604,6 +626,8 @@ mod tests {
             label: &label,
             icons: &icons,
             font: Some(&font),
+            base: Path::new(""),
+            images: HashMap::new(),
             text_dots: None,
             warnings: Vec::new(),
         };

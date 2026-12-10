@@ -56,26 +56,29 @@ An item is a block. A block is either an icon name, as in `"mic_off"`, or a tabl
 | Content | Draws |
 | --- | --- |
 | `icon = "name"` | An icon. See [Icons](#icons). |
+| `image = "file.png"` | A PNG image in black and white. See [Images](#images). |
 | `text = "..."` | Text. `\n` starts a new line. Lines are centered. |
 | `qr = "..."` | A QR code |
+| `datamatrix = "..."` | A Data Matrix code, square or rectangular |
 | `barcode = "..."` | A barcode |
 | `table = [["a", "b"], ["c", "d"]]` | A table of text cells |
 | `row = [blocks]` | Blocks side by side |
 | `column = [blocks]` | Blocks stacked |
 | `line = true` | A straight line, vertical in a row and horizontal anywhere else |
 
-`text` can also go with `icon`, `qr` or `barcode`, as a caption below or right of it. A block with any other two content fields is an error.
+`text` can also go with `icon`, `image`, `qr`, `datamatrix` or `barcode`, as a caption below or right of it. A block with any other two content fields is an error.
 
 ### Block fields
 
 | Field | Type | Default | Applies to | |
 | --- | --- | --- | --- | --- |
-| `size_mm` | number | see right | icon, qr, barcode, text | Icon box (`icons.size_mm`), QR code side (fills), barcode height (fills). For a text-only block, the text size. |
+| `size_mm` | number | see right | icon, image, qr, datamatrix, barcode, text | Icon box (`icons.size_mm`), longest side of an image or 2D code (fills), barcode height (fills). For a text-only block, the text size. |
 | `text_size_mm` | number | `text.size_mm` | text, captions, table | Height of a capital letter |
-| `position` | `below`, `right` | `text.position` | icon, qr or barcode with text | Where the caption goes |
+| `position` | `below`, `right` | `text.position` | icon, image or code with text | Where the caption goes |
+| `dither` | bool | `false` | image | Spread grey levels as dot patterns instead of cutting at half |
 | `symbology` | string | `code128` | barcode | See [Barcodes](#barcodes) |
 | `ecc` | `low`, `medium`, `quartile`, `high` | `medium` | qr | Error correction |
-| `quiet` | integer | `2` for qr, `10` for barcode | qr, barcode | Blank modules kept on each side |
+| `quiet` | integer | `2` for qr, `1` for datamatrix, `10` for barcode | qr, datamatrix, barcode | Blank modules kept on each side |
 | `lines` | `all`, `inner`, `outer`, `rows`, `none` | `all` | table | Which table lines are drawn |
 | `align` | `start`, `center`, `end` | `center`, `start` for tables | row, column, table | Across a row (top, middle, bottom), across a column (left, center, right), or text in table cells |
 | `gap_mm` | number | `style.gap_mm` | row, column | Space between the blocks inside |
@@ -91,11 +94,13 @@ An item is a block. A block is either an icon name, as in `"mic_off"`, or a tabl
 The item gets its whole cell, and the result is centered in it. A block that ends up larger than the cell prints clipped, with a warning.
 
 - Icons, text and tables keep their own size.
+- An image is as large as fits, keeping its shape. `size_mm` fixes its longest side.
 - A QR code is square and as large as fits, with a whole number of dots per module. `size_mm` fixes its side.
+- A Data Matrix code is as large as fits, with a whole number of dots per module. peelbit tries every standard size, square and rectangular, and keeps the one with the most dots per module, so a short, wide space gets a rectangle.
 - A barcode is as wide as fits, with a whole number of dots per module, and as tall as the space. `size_mm` fixes its height.
-- A caption takes its room first, and the QR code or barcode fits in what is left.
+- A caption takes its room first, and the image or code fits in what is left.
 - A block with `border` or `invert` fills the whole cell when it is the item. Inside a row, it spans the row's height and keeps its own width. Inside a column, it spans the column's width and keeps its own height.
-- In a row or column, fixed blocks are drawn first. QR codes, barcodes, blocks with `grow`, and rows or columns that hold any of them split the space left over equally. A `grow` block keeps its whole share, with its content centered.
+- In a row or column, fixed blocks are drawn first. Images, codes, blocks with `grow`, and rows or columns that hold any of them split the space left over equally. Images and 2D codes with `size_mm` stay fixed. A `grow` block keeps its whole share, with its content centered.
 - A `line` spans the other blocks of its row or column.
 - In a table, each column is as wide as its widest cell. Cells in a row share a baseline, and every row leaves room for descenders, so one-line rows are the same height. Short rows get empty cells.
 
@@ -155,6 +160,10 @@ Longer data needs more modules. With the default `ecc = "medium"` and `quiet = 2
 
 peelbit warns when a code gets 1 dot per module. Shorten the data, lower `ecc`, or give the code more room.
 
+## Data Matrix
+
+The data is any text. A Data Matrix code packs more into a short label than a QR code, and its rectangular sizes suit 12 mm tape: `PB-0001` fits an 8 x 18 module symbol. Phone cameras read it in most scanner apps, though the built-in camera apps of some phones only read QR codes.
+
 ## Barcodes
 
 | `symbology` | Data |
@@ -169,6 +178,10 @@ peelbit warns when a code gets 1 dot per module. Shorten the data, lower `ecc`, 
 | `codabar` | Digits and `- $ : / . +`, between start and stop letters A to D, as in `A12345B` |
 
 A barcode needs about 10 blank modules on each side, which `quiet` keeps. A Code 128 symbol is 11 modules, plus 35 for start, check and stop, so `PB-0001` is about 100 modules plus 20 of quiet zone. At 2 dots per module that is 242 dots: it fits a 40 mm label and gets 1 dot per module on a 30 mm one. Put the text under it with `text`, since the barcode does not draw its own digits.
+
+## Images
+
+`image` takes a PNG file. Transparent areas are blank, and colors print by their brightness. The image is cropped to its ink, scaled to fit, and turned into black and white: by cutting at half brightness, which suits logos and line art, or with `dither = true`, which spreads grey levels as dot patterns and suits photos. Convert other formats to PNG first.
 
 ## grid
 

@@ -4,6 +4,7 @@ use anyhow::{Result, anyhow, bail};
 use barcoders::sym::{
     code39::Code39, code93::Code93, code128::Code128, ean8::EAN8, ean13::EAN13, tf::TF,
 };
+use datamatrix::{DataMatrix, SymbolList};
 use qrcode::{EcLevel, QrCode};
 
 use crate::bitmap::Bitmap;
@@ -13,6 +14,8 @@ use crate::config::{Ecc, Symbology};
 pub const QR_QUIET: u32 = 2;
 /// Blank modules on each side of a barcode unless the block sets `quiet`.
 pub const BARCODE_QUIET: u32 = 10;
+/// Blank modules around a Data Matrix code unless the block sets `quiet`.
+pub const DATAMATRIX_QUIET: u32 = 1;
 
 /// A drawn code and the dots per module it got.
 pub struct Code {
@@ -66,6 +69,69 @@ pub fn qr(data: &str, ecc: Ecc, quiet: u32, side: Option<u32>, w: u32, h: u32) -
         }
     }
     Ok(Code { bitmap: bm, module })
+}
+
+/// Draws a Data Matrix code as large as fits, square or rectangular.
+///
+/// Every standard symbol size that holds the data is tried, and the one with the
+/// most dots per module wins, the smaller symbol on a tie. A wide, short space gets
+/// a rectangular symbol.
+///
+/// # Arguments
+///
+/// * `data` - The text to encode.
+/// * `quiet` - Blank modules on each side.
+/// * `side` - Wanted longest side in dots, or None to fill the space.
+/// * `w` - Available width in dots.
+/// * `h` - Available height in dots.
+///
+/// # Errors
+///
+/// If the data is too long for any symbol or the code does not fit.
+pub fn datamatrix(data: &str, quiet: u32, side: Option<u32>, w: u32, h: u32) -> Result<Code> {
+    let (room_w, room_h) = side.map_or((w, h), |s| (s, s));
+    let mut best: Option<(u32, usize, DataMatrix)> = None;
+    for size in SymbolList::default().iter() {
+        let Ok(code) = DataMatrix::encode_str(data, SymbolList::with_whitelist([size])) else {
+            continue;
+        };
+        let bm = code.bitmap();
+        let (cols, rows) = (
+            bm.width() as u32 + 2 * quiet,
+            bm.height() as u32 + 2 * quiet,
+        );
+        let module = (room_w / cols).min(room_h / rows);
+        let modules = bm.width() * bm.height();
+        let better = match &best {
+            None => true,
+            Some((m, n, _)) => module > *m || (module == *m && modules < *n),
+        };
+        if better {
+            best = Some((module, modules, code));
+        }
+    }
+    let (module, _, code) =
+        best.ok_or_else(|| anyhow!("Data Matrix {data:?}: too long for any symbol size"))?;
+    let bm = code.bitmap();
+    let (cols, rows) = (
+        bm.width() as u32 + 2 * quiet,
+        bm.height() as u32 + 2 * quiet,
+    );
+    if module == 0 {
+        bail!(
+            "Data Matrix {data:?} needs at least {cols} x {rows} dots and has {room_w} x {room_h}: \
+             shorten the data or give it more room"
+        );
+    }
+    let mut out = Bitmap::new(cols * module, rows * module);
+    for (x, y) in bm.pixels() {
+        let (x, y) = ((x as u32 + quiet) * module, (y as u32 + quiet) * module);
+        out.fill_rect(x as i64, y as i64, module as i64, module as i64, 255);
+    }
+    Ok(Code {
+        bitmap: out,
+        module,
+    })
 }
 
 /// Draws a barcode as wide as fits, with bars `height` dots tall or as tall as fits.
@@ -307,6 +373,16 @@ mod tests {
         assert_eq!(modules.len(), 10 + 1 + 9 + 1 + 10);
         assert!(codabar("123").is_err());
         assert!(codabar("A1B2C").is_err());
+    }
+
+    #[test]
+    fn datamatrix_picks_the_shape_that_fits() {
+        // In a wide, short space a rectangle gets bigger modules than a square.
+        let wide = datamatrix("PB-0001", 1, None, 300, 40).unwrap();
+        assert!(wide.bitmap.width > wide.bitmap.height);
+        let square = datamatrix("PB-0001", 1, None, 80, 80).unwrap();
+        assert_eq!(square.bitmap.width, square.bitmap.height);
+        assert!(datamatrix("PB-0001", 1, None, 8, 8).is_err());
     }
 
     #[test]

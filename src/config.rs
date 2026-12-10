@@ -191,7 +191,11 @@ pub struct Spec {
     pub qr: Option<String>,
     /// Data for a barcode.
     pub barcode: Option<String>,
-    /// Text, one line per `\n`. Alone, or as a caption of an icon, QR code or barcode.
+    /// Data for a Data Matrix code.
+    pub datamatrix: Option<String>,
+    /// A PNG file.
+    pub image: Option<PathBuf>,
+    /// Text, one line per `\n`. Alone, or as a caption of an icon, image or code.
     pub text: Option<String>,
     /// Rows of text cells.
     pub table: Option<Vec<Vec<String>>>,
@@ -201,17 +205,20 @@ pub struct Spec {
     pub column: Option<Vec<Block>>,
     /// A straight line: vertical in a row, horizontal anywhere else.
     pub line: bool,
-    /// Icon box, QR code side or barcode height. Text size for a text-only block.
+    /// Icon box, longest side of an image, QR or Data Matrix code, or barcode
+    /// height. Text size for a text-only block.
     pub size_mm: Option<f64>,
     /// Height of a capital letter, overriding `text.size_mm`.
     pub text_size_mm: Option<f64>,
-    /// Where text goes next to an icon, QR code or barcode.
+    /// Where text goes next to an icon, image or code.
     pub position: Option<TextPosition>,
+    /// Spread an image's grey levels as dot patterns instead of cutting at half.
+    pub dither: bool,
     /// Barcode type.
     pub symbology: Option<Symbology>,
     /// QR code error correction.
     pub ecc: Option<Ecc>,
-    /// Blank modules kept around a QR code or barcode.
+    /// Blank modules kept around a QR code, Data Matrix code or barcode.
     pub quiet: Option<u32>,
     /// Which table lines are drawn.
     pub lines: Option<TableLines>,
@@ -236,7 +243,7 @@ pub struct Spec {
 
 /// What a block draws, worked out from its fields.
 pub enum Kind<'a> {
-    /// An icon, QR code or barcode, with optional text.
+    /// An icon, image or code, with optional text.
     Graphic(Graphic<'a>, Option<&'a str>),
     /// Text alone.
     Text(&'a str),
@@ -259,6 +266,10 @@ pub enum Graphic<'a> {
     Qr(&'a str),
     /// Barcode data.
     Barcode(&'a str),
+    /// Data Matrix data.
+    DataMatrix(&'a str),
+    /// A PNG file.
+    Image(&'a Path),
 }
 
 impl Block {
@@ -294,6 +305,12 @@ impl Block {
         if let Some(v) = &spec.barcode {
             found.push(("barcode", Kind::Graphic(Graphic::Barcode(v), text)));
         }
+        if let Some(v) = &spec.datamatrix {
+            found.push(("datamatrix", Kind::Graphic(Graphic::DataMatrix(v), text)));
+        }
+        if let Some(v) = &spec.image {
+            found.push(("image", Kind::Graphic(Graphic::Image(v), text)));
+        }
         if let Some(v) = &spec.table {
             found.push(("table", Kind::Table(v)));
         }
@@ -309,19 +326,23 @@ impl Block {
         if found.len() > 1 {
             let names: Vec<&str> = found.iter().map(|(n, _)| *n).collect();
             bail!(
-                "a block takes one of icon, qr, barcode, table, row, column or line, this one has {}",
+                "a block takes one of icon, image, qr, datamatrix, barcode, table, row, column or line, this one has {}",
                 names.join(" and ")
             );
         }
         match (found.pop(), text) {
             (Some((_, kind @ Kind::Graphic(..))), _) => Ok(kind),
             (Some((name, _)), Some(_)) => {
-                bail!("text goes alone or with icon, qr or barcode, not with {name}")
+                bail!(
+                    "text goes alone or with icon, image, qr, datamatrix or barcode, not with {name}"
+                )
             }
             (Some((_, kind)), None) => Ok(kind),
             (None, Some(text)) => Ok(Kind::Text(text)),
             (None, None) => {
-                bail!("a block needs one of icon, text, qr, barcode, table, row, column or line")
+                bail!(
+                    "a block needs one of icon, image, text, qr, datamatrix, barcode, table, row, column or line"
+                )
             }
         }
     }
@@ -368,6 +389,8 @@ impl Block {
             Kind::Graphic(Graphic::Icon(_), text) => ("icon", text.is_some()),
             Kind::Graphic(Graphic::Qr(_), text) => ("qr", text.is_some()),
             Kind::Graphic(Graphic::Barcode(_), text) => ("barcode", text.is_some()),
+            Kind::Graphic(Graphic::DataMatrix(_), text) => ("datamatrix", text.is_some()),
+            Kind::Graphic(Graphic::Image(_), text) => ("image", text.is_some()),
             Kind::Text(_) => ("text", true),
             Kind::Table(_) => ("table", false),
             Kind::Row(_) => ("row", false),
@@ -378,10 +401,15 @@ impl Block {
         let container = matches!(kind, Kind::Row(_) | Kind::Column(_));
         let is = |kinds: &[&str]| kinds.contains(&name);
         let decorated = spec.border || spec.invert;
-        let rules: [(&str, bool, bool); 11] = [
+        let rules: [(&str, bool, bool); 12] = [
+            ("dither", spec.dither, is(&["image"])),
             ("symbology", spec.symbology.is_some(), is(&["barcode"])),
             ("ecc", spec.ecc.is_some(), is(&["qr"])),
-            ("quiet", spec.quiet.is_some(), is(&["qr", "barcode"])),
+            (
+                "quiet",
+                spec.quiet.is_some(),
+                is(&["qr", "datamatrix", "barcode"]),
+            ),
             ("lines", spec.lines.is_some(), is(&["table"])),
             ("gap_mm", spec.gap_mm.is_some(), container),
             ("align", spec.align.is_some(), container || is(&["table"])),

@@ -5,6 +5,7 @@ mod block;
 mod codes;
 mod config;
 mod icons;
+mod image;
 mod layout;
 mod output;
 mod pixel;
@@ -272,6 +273,8 @@ fn render_items(
         label,
         icons: &icons,
         font: font.as_ref(),
+        base,
+        images: HashMap::new(),
         text_dots: None,
         warnings: Vec::new(),
     };
@@ -323,6 +326,10 @@ fn item_stem(item: &Block) -> String {
                 .map(|s| s.to_string_lossy().into_owned());
             parts.push(stem.unwrap_or_else(|| icon.to_string()));
         }
+        if let Some(image) = &spec.image {
+            let stem = image.file_stem().map(|s| s.to_string_lossy().into_owned());
+            parts.push(stem.unwrap_or_else(|| "image".into()));
+        }
         if spec.qr.is_some() {
             parts.push("qr".into());
         }
@@ -330,8 +337,10 @@ fn item_stem(item: &Block) -> String {
             .table
             .as_ref()
             .map(|rows| rows.iter().flatten().next().map_or("table", String::as_str));
-        for text in [spec.barcode.as_deref(), spec.text.as_deref(), first_cell]
+        let codes = [spec.barcode.as_deref(), spec.datamatrix.as_deref()];
+        for text in codes
             .into_iter()
+            .chain([spec.text.as_deref(), first_cell])
             .flatten()
         {
             let slug = slugify(text);
