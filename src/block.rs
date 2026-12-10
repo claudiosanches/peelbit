@@ -107,7 +107,7 @@ impl Renderer<'_> {
             let radius = self.dots(spec.radius_mm.unwrap_or(style.radius_mm)) as i64;
             let inset = 2 * (line + pad);
             let (iw, ih) = (w.saturating_sub(inset), h.saturating_sub(inset));
-            let content = self.content(block, &spec, iw, ih, in_row)?;
+            let content = self.content(block, &spec, iw, ih, in_row, fill)?;
             if content.width > iw || content.height > ih {
                 self.warn("some content is larger than the space inside its border");
             }
@@ -135,6 +135,7 @@ impl Renderer<'_> {
             w.saturating_sub(2 * pad),
             h.saturating_sub(2 * pad),
             in_row,
+            fill,
         )?;
         if pad == 0 {
             return Ok(content);
@@ -153,6 +154,7 @@ impl Renderer<'_> {
     /// * `w` - Available width in dots.
     /// * `h` - Available height in dots.
     /// * `in_row` - Whether the parent is a row, which makes a line vertical.
+    /// * `fill` - Whether the block is stretched to the whole width and height.
     ///
     /// # Errors
     ///
@@ -164,6 +166,7 @@ impl Renderer<'_> {
         w: u32,
         h: u32,
         in_row: bool,
+        fill: (bool, bool),
     ) -> Result<Bitmap> {
         match block.kind()? {
             Kind::Graphic(graphic, text) => self.graphic(spec, graphic, text, w, h),
@@ -175,8 +178,8 @@ impl Renderer<'_> {
                 Ok(self.text(text, size)?.bitmap)
             }
             Kind::Table(rows) => self.table(spec, rows),
-            Kind::Row(blocks) => self.stack(spec, blocks, true, w, h),
-            Kind::Column(blocks) => self.stack(spec, blocks, false, w, h),
+            Kind::Row(blocks) => self.stack(spec, blocks, true, w, h, fill),
+            Kind::Column(blocks) => self.stack(spec, blocks, false, w, h, fill),
             Kind::Line => {
                 let t = self
                     .dots(spec.line_mm.unwrap_or(self.cfg.style.line_mm))
@@ -332,6 +335,7 @@ impl Renderer<'_> {
         horizontal: bool,
         w: u32,
         h: u32,
+        fill: (bool, bool),
     ) -> Result<Bitmap> {
         let gap = self.dots(spec.gap_mm.unwrap_or(self.cfg.style.gap_mm));
         let along = |bm: &Bitmap| if horizontal { bm.width } else { bm.height };
@@ -339,6 +343,14 @@ impl Renderer<'_> {
         let (main, cross) = if horizontal { (w, h) } else { (h, w) };
         let line_t = self.dots(self.cfg.style.line_mm).max(1);
         let span_across = (!horizontal, horizontal);
+        // A stack that is not stretched across is as thick as its widest block, so
+        // borders and reverse video inside it span that instead of the whole space.
+        let stretched = if horizontal { fill.1 } else { fill.0 };
+        let first = if stretched {
+            span_across
+        } else {
+            (false, false)
+        };
 
         let mut drawn: Vec<Option<Bitmap>> = vec![None; blocks.len()];
         let mut used = gap * (blocks.len() as u32 - 1);
@@ -353,7 +365,7 @@ impl Renderer<'_> {
             } else if grows(block) {
                 growing.push(i);
             } else {
-                let bm = self.block(block, w, h, horizontal, span_across)?;
+                let bm = self.block(block, w, h, horizontal, first)?;
                 used += along(&bm);
                 drawn[i] = Some(bm);
             }
@@ -383,6 +395,15 @@ impl Renderer<'_> {
                 bm = wide;
             }
             drawn[i] = Some(bm);
+        }
+        if !stretched {
+            let thick = drawn.iter().flatten().map(across).max().unwrap_or(0);
+            let (bw, bh) = if horizontal { (w, thick) } else { (thick, h) };
+            for (i, block) in blocks.iter().enumerate() {
+                if drawn[i].is_some() && !grows(block) && spans(block) {
+                    drawn[i] = Some(self.block(block, bw, bh, horizontal, span_across)?);
+                }
+            }
         }
         // Lines run across the other blocks, or the whole space if there are none.
         let span = drawn.iter().flatten().map(across).max().unwrap_or(cross);
@@ -547,6 +568,17 @@ fn is_line(block: &Block) -> bool {
     matches!(block.kind(), Ok(Kind::Line)) && !block.spec().border && !block.spec().invert
 }
 
+/// Whether a block's drawing depends on being stretched across its stack: a border,
+/// reverse video, or a row or column that may hold them.
+///
+/// # Arguments
+///
+/// * `block` - The block.
+fn spans(block: &Block) -> bool {
+    let spec = block.spec();
+    spec.border || spec.invert || matches!(block.kind(), Ok(Kind::Row(_) | Kind::Column(_)))
+}
+
 /// Whether a block grows to fill the space it is given.
 ///
 /// # Arguments
@@ -651,6 +683,21 @@ mod tests {
         // A is 14 dots tall, inside 2 dots of line and 4 of padding per side.
         let gap = 8;
         assert_eq!((bm.width, bm.height), (100, 14 + 12 + gap + 14));
+    }
+
+    #[test]
+    fn column_in_a_row_keeps_its_own_width() {
+        let bm = draw(
+            "{ row = [{ qr = 'HI' }, { column = [{ text = 'A', invert = true }, { text = 'BBB' }] }] }",
+            240,
+            88,
+        );
+        // The QR code keeps 3 dots per module. The header spans BBB, 34 dots, and
+        // the column, 44 dots tall, is centered.
+        assert_eq!(bm.height, 75);
+        assert_eq!(bm.width, 75 + 8 + 34);
+        let (x, y) = (75 + 8, (75 - 44) / 2);
+        assert_eq!((bm.get(x, y), bm.get(x + 33, y)), (255, 255));
     }
 
     #[test]
