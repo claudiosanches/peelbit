@@ -1,0 +1,16 @@
+# Wi-Fi label: a QR code that phones join from, beside the network details.
+# Run: peelbit examples/wifi.toml
+
+label = "niimbot-d110-40x12"
+
+# One item, a row of two blocks. The QR code grows into the space the table
+# leaves. WIFI:...;; is the format phone cameras recognize.
+[[items]]
+row = [
+  { qr = "WIFI:T:WPA;S:HomeNet;P:correct-horse;;" },
+  { table = [["SSID", "HomeNet"], ["Pass", "correct-horse"]], lines = "rows" },
+]
+
+[text]
+# The smallest pixel font size: 1 dot per pixel, 0.88 mm capitals.
+size_mm = 0.9

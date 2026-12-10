@@ -1,0 +1,23 @@
+# Source of demo/codes.png: the Wi-Fi label and one asset tag from the examples.
+# Run: make demo
+
+label = "niimbot-d110-40x12"
+
+[[items]]
+row = [
+  { qr = "WIFI:T:WPA;S:HomeNet;P:correct-horse;;" },
+  { table = [["SSID", "HomeNet"], ["Pass", "correct-horse"]], lines = "rows" },
+]
+
+[[items]]
+border = true
+radius_mm = 1
+padding_mm = 0.25
+gap_mm = 0.25
+column = [
+  { text = "LAPTOP", invert = true, padding_mm = 0.25 },
+  { barcode = "PB-0001", text = "PB-0001" },
+]
+
+[text]
+size_mm = 0.9

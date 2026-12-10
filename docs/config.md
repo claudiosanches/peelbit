@@ -1,0 +1,274 @@
+# Config reference
+
+A config is a TOML file, or a Lua script that returns the same structure as a table. It sets the label, the items to print, and options. peelbit checks the whole config before drawing anything, and rejects unknown keys and fields that do not apply, so a mistake shows up as an error that names where it is.
+
+```toml
+label = "niimbot-d110-40x12"
+items = [
+  { qr = "https://example.com", text = "example.com", position = "right" },
+  { text = "HDMI 1" },
+]
+copies = 1
+
+[grid]
+columns = 2
+```
+
+Lengths are in millimeters and end in `_mm`. peelbit turns them into printer dots: 1 mm is 8 dots at 203 dpi. Paths are relative to the config file.
+
+| Key | Type | Default | What it sets |
+| --- | --- | --- | --- |
+| `label` | string or table | required | Label size and printer resolution |
+| `items` | list of blocks | required | What goes in the cells, in order |
+| `copies` | integer | `1` | How many times the item list repeats |
+| `[grid]` | table | | How the label is split into cells |
+| `[icons]` | table | | Where icons come from and their size |
+| `[text]` | table | | Font, size and caption placement |
+| `[style]` | table | | Defaults for borders, lines, padding and gaps |
+| `[output]` | table | | What gets written |
+
+## label
+
+A preset name, or a table:
+
+| Field | Type | Default | |
+| --- | --- | --- | --- |
+| `preset` | string | | Preset to start from. The other fields override it. |
+| `dpi` | number | from preset | Printer resolution |
+| `width_mm` | number | from preset | Label width |
+| `height_mm` | number | from preset | Label height |
+| `margin_mm` | number | from preset, else `0` | Blank border on every side |
+| `print_width_mm` | number | from preset | Print head width, only used to warn about labels wider than it |
+
+`peelbit --list` shows the presets. They are defined in [assets/presets.toml](../assets/presets.toml):
+
+| Preset | Size | dpi |
+| --- | --- | --- |
+| `niimbot-d110-30x12` | 30 x 12 mm, 240 x 96 dots | 203 |
+| `niimbot-d110-40x12` | 40 x 12 mm, 320 x 96 dots | 203 |
+
+## items
+
+Every item fills one cell of the grid. The items are placed in order, left to right and top to bottom, across as many labels as they need. Repeated items are drawn once and written once to `items/`.
+
+An item is a block. A block is either an icon name, as in `"mic_off"`, or a table with one content field:
+
+| Content | Draws |
+| --- | --- |
+| `icon = "name"` | An icon. See [Icons](#icons). |
+| `text = "..."` | Text. `\n` starts a new line. Lines are centered. |
+| `qr = "..."` | A QR code |
+| `barcode = "..."` | A barcode |
+| `table = [["a", "b"], ["c", "d"]]` | A table of text cells |
+| `row = [blocks]` | Blocks side by side |
+| `column = [blocks]` | Blocks stacked |
+| `line = true` | A straight line, vertical in a row and horizontal anywhere else |
+
+`text` can also go with `icon`, `qr` or `barcode`, as a caption below or right of it. A block with any other two content fields is an error.
+
+### Block fields
+
+| Field | Type | Default | Applies to | |
+| --- | --- | --- | --- | --- |
+| `size_mm` | number | see right | icon, qr, barcode, text | Icon box (`icons.size_mm`), QR code side (fills), barcode height (fills). For a text-only block, the text size. |
+| `text_size_mm` | number | `text.size_mm` | text, captions, table | Height of a capital letter |
+| `position` | `below`, `right` | `text.position` | icon, qr or barcode with text | Where the caption goes |
+| `symbology` | string | `code128` | barcode | See [Barcodes](#barcodes) |
+| `ecc` | `low`, `medium`, `quartile`, `high` | `medium` | qr | Error correction |
+| `quiet` | integer | `2` for qr, `10` for barcode | qr, barcode | Blank modules kept on each side |
+| `lines` | `all`, `inner`, `outer`, `rows`, `none` | `all` | table | Which table lines are drawn |
+| `align` | `start`, `center`, `end` | `center`, `start` for tables | row, column, table | Across a row (top, middle, bottom), across a column (left, center, right), or text in table cells |
+| `gap_mm` | number | `style.gap_mm` | row, column | Space between the blocks inside |
+| `border` | bool | `false` | any | Draw a frame around the block |
+| `invert` | bool | `false` | any | Reverse video: a black box with the content cut out |
+| `grow` | bool | `false` | blocks in a row or column | Take a share of the space the other blocks leave |
+| `line_mm` | number | `style.line_mm` | border, table, line | Line thickness |
+| `radius_mm` | number | `style.radius_mm` | border, invert | Corner radius |
+| `padding_mm` | number | `style.padding_mm` for border, invert and table, else `0` | any | Space inside a border, inverted box or table cell, or around a plain block |
+
+### Layout
+
+The item gets its whole cell, and the result is centered in it. A block that ends up larger than the cell prints clipped, with a warning.
+
+- Icons, text and tables keep their own size.
+- A QR code is square and as large as fits, with a whole number of dots per module. `size_mm` fixes its side.
+- A barcode is as wide as fits, with a whole number of dots per module, and as tall as the space. `size_mm` fixes its height.
+- A caption takes its room first, and the QR code or barcode fits in what is left.
+- A block with `border` or `invert` fills the whole cell when it is the item. Inside a row, it spans the row's height and keeps its own width. Inside a column, it spans the column's width and keeps its own height.
+- In a row or column, fixed blocks are drawn first. QR codes, barcodes, blocks with `grow`, and rows or columns that hold any of them split the space left over equally. A `grow` block keeps its whole share, with its content centered.
+- A `line` spans the other blocks of its row or column.
+- In a table, each column is as wide as its widest cell. Cells in a row share a baseline, and every row leaves room for descenders, so one-line rows are the same height. Short rows get empty cells.
+
+### Examples
+
+A Wi-Fi label, from [examples/wifi.toml](../examples/wifi.toml):
+
+```toml
+[[items]]
+row = [
+  { qr = "WIFI:T:WPA;S:HomeNet;P:correct-horse;;" },
+  { table = [["SSID", "HomeNet"], ["Pass", "correct-horse"]], lines = "rows" },
+]
+```
+
+An asset tag with a reverse-video header, as in [examples/assets.lua](../examples/assets.lua):
+
+```toml
+[[items]]
+border = true
+radius_mm = 1
+column = [
+  { text = "LAPTOP", invert = true },
+  { barcode = "PB-0001", text = "PB-0001" },
+]
+```
+
+Two framed halves of equal width:
+
+```toml
+[[items]]
+row = [
+  { text = "IN", border = true, grow = true },
+  { text = "OUT", border = true, grow = true },
+]
+```
+
+TOML inline tables must fit on one line. Use `[[items]]` sections, as above, for blocks with many fields, or a Lua config for deep nesting.
+
+## QR codes
+
+The data is any text, encoded as UTF-8. Phone cameras act on some formats:
+
+| Data | Effect |
+| --- | --- |
+| `https://...` | Opens the link |
+| `WIFI:T:WPA;S:<network>;P:<password>;;` | Joins the network. Escape `\ ; , : "` in the name or password with `\`. |
+| `mailto:...`, `tel:...` | Starts an email or call |
+
+Longer data needs more modules. With the default `ecc = "medium"` and `quiet = 2`, in a 12 mm label's 88 dot tall cell:
+
+| Data | Modules with quiet zone | Dots per module |
+| --- | --- | --- |
+| up to 26 bytes | 25 to 29 | 3 |
+| up to 84 bytes | 33 to 41 | 2 |
+| longer | 45 or more | 1, which may not scan |
+
+peelbit warns when a code gets 1 dot per module. Shorten the data, lower `ecc`, or give the code more room.
+
+## Barcodes
+
+| `symbology` | Data |
+| --- | --- |
+| `code128` | Printable ASCII. Runs of digits are packed two per symbol. The best default. |
+| `code39` | A to Z, 0 to 9, space and `- . $ / + %` |
+| `code93` | Like Code 39, denser |
+| `ean13` | 12 digits, or 13 with the check digit |
+| `ean8` | 7 digits, or 8 with the check digit |
+| `upca` | 11 digits, or 12 with the check digit |
+| `itf` | Digits. An odd count gets a check digit. |
+| `codabar` | Digits and `- $ : / . +`, between start and stop letters A to D, as in `A12345B` |
+
+A barcode needs about 10 blank modules on each side, which `quiet` keeps. A Code 128 symbol is 11 modules, plus 35 for start, check and stop, so `PB-0001` is about 100 modules plus 20 of quiet zone. At 2 dots per module that is 242 dots: it fits a 40 mm label and gets 1 dot per module on a 30 mm one. Put the text under it with `text`, since the barcode does not draw its own digits.
+
+## grid
+
+| Field | Type | Default | |
+| --- | --- | --- | --- |
+| `columns` | integer | `1` | Cells per row |
+| `rows` | integer | `1` | Cells per column |
+| `gap_mm` | number | `0.5` | Space between cells |
+| `guides` | `none`, `ticks`, `lines` | `ticks` | Cut marks: short ticks in the margin, or dotted lines through the gaps |
+| `invert` | bool | `false` | Reverse video for every cell |
+
+The run prints the cell size, which is the size of each piece once cut.
+
+## icons
+
+| Field | Type | Default | |
+| --- | --- | --- | --- |
+| `source` | string | `pixel` | Default icon set |
+| `size_mm` | number | `3.5` | Longest side of the icon box |
+| `weight` | number or string | set default | Material: 100 to 700. Phosphor: `thin`, `light`, `regular`, `bold`, `fill`, `duotone`. |
+| `filled` | bool | `true` | Material only: the filled variant |
+| `trim` | `set`, `each`, `none` | `set` | Crop SVG padding shared by all icons, each icon's own, or none |
+| `pixel_file` | path | | Extra pixel icons, added to or replacing the built-in ones |
+
+Sources:
+
+- `pixel`: built-in pixel art in [assets/pixel-icons.toml](../assets/pixel-icons.toml), drawn as text grids where `#` prints. Every pixel becomes the same whole number of dots, so icons stay sharp. `peelbit --list` names them. The names match Material Symbols, so switching `source` keeps the items working.
+- `material-rounded`, `material-sharp`, `material-outlined`: [Material Symbols](https://fonts.google.com/icons), by the name shown there, such as `home` or `volume_up`.
+- `phosphor`: [Phosphor Icons](https://phosphoricons.com), such as `house`.
+
+One icon can use another set with a prefix, as in `material-rounded:home`. A name ending in `.svg` is a file. Material and Phosphor icons are downloaded from jsDelivr on first use and cached in `~/.cache/peelbit`.
+
+## text
+
+| Field | Type | Default | |
+| --- | --- | --- | --- |
+| `font` | string | `pixel` | `pixel`, a `.toml` pixel font, a `.ttf`, `.otf` or `.ttc` file, or an installed font name such as `DejaVu Sans` |
+| `size_mm` | number | `2` | Height of a capital letter |
+| `position` | `below`, `right` | `below` | Where captions go |
+| `spacing_mm` | number | `0.5` | Space between a caption and its icon, QR code or barcode |
+
+The pixel font is 5 x 7 with 2 rows of descenders, in [assets/pixel-font.toml](../assets/pixel-font.toml). It prints a whole number of dots per pixel and rounds the size down to fit. At 203 dpi:
+
+| `size_mm` | Dots per pixel | Capital height |
+| --- | --- | --- |
+| `0.9` | 1 | 0.88 mm |
+| `1.8` | 2 | 1.75 mm |
+| `2.7` | 3 | 2.63 mm |
+| `3.5` | 4 | 3.5 mm |
+
+It has A to Z, a to z, 0 to 9 and common punctuation, and builds accented letters from a base letter and a mark: grave, acute, circumflex, tilde, diaeresis, ring, caron and cedilla. A character it cannot draw is an error.
+
+Outline fonts look smoother but can break up at small sizes. Set `output.threshold = false` if thin strokes disappear.
+
+## style
+
+| Field | Type | Default | |
+| --- | --- | --- | --- |
+| `line_mm` | number | `0.25` | Thickness of borders, table lines and lines |
+| `radius_mm` | number | `0` | Corner radius of borders and inverted blocks |
+| `padding_mm` | number | `0.5` | Space inside borders, inverted blocks and table cells |
+| `gap_mm` | number | `1` | Space between the blocks of a row or column |
+
+## output
+
+| Field | Type | Default | |
+| --- | --- | --- | --- |
+| `dir` | path | `out` | Output folder, relative to the current directory. `--out` overrides it. |
+| `threshold` | bool | `true` | Pure black or transparent dots, with no grey for the printer to dither |
+| `preview_scale` | integer | `8` | Zoom of `preview.png` |
+
+peelbit writes `label-N.png` for each label, `items/NAME.png` for each distinct item, and `preview.png`. It deletes those files from an earlier run first and leaves the rest of the folder alone. Item names come from the icon, text, barcode data or first table cell, as in `volume_up-speakers.png`.
+
+## Lua
+
+A `.lua` config is a script that returns the config as a table. Fields and values are the same as in TOML: `{ qr = "..." }` for an inline table, `{ "a", "b" }` for a list. Use it when the items follow a pattern:
+
+```lua
+local items = {}
+for port = 1, 8 do
+  items[#items + 1] = { text = "PORT " .. port }
+end
+
+return {
+  label = "niimbot-d110-40x12",
+  items = items,
+  grid = { columns = 4, rows = 2 },
+}
+```
+
+Lua 5.4 is built in, with its standard library. Values must have the right type: `barcode = 123` is an error, `barcode = "123"` is not.
+
+## Errors and warnings
+
+peelbit exits with status 1 and one message on an error, and with 0 otherwise. Messages name the block, as in `items[0].column[1]`, counting from 0:
+
+```
+error: in label.toml: items[0]: ecc does not apply to a text block
+error: in label.lua: items[2].row[0].barcode: invalid type: integer `123`, expected a string
+error: items[1]: barcode "123" is not valid ean13 (Barcode data length is invalid), which takes 12 digits, or 13 with the check digit
+```
+
+Warnings go to stderr and do not stop the run: a label wider than the print head, an item larger than its cell, content larger than its border, and codes with 1 dot per module.
