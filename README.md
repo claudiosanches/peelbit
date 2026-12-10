@@ -2,6 +2,10 @@
 
 Media key icons for a Niimbot D110 label printer, rendered as transparent PNGs that fill a 30 x 12 mm label. Made for the F keys of an 8BitDo C64 keyboard, then cut apart and stuck below each key.
 
+![The pixel icon set on a 30 x 12 mm label](demo/pixel.png)
+
+The default pixel set, enlarged: mic mute, previous, play/pause, next, mute, volume down and volume up for F6 to F12, twice per label.
+
 ## Requirements
 
 - Python 3.11 or newer
