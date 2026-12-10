@@ -436,7 +436,7 @@ def main():
 
     pixels = {}
     if set_key == "pixel":
-        pixels = tomllib.loads((base / cfg.get("pixel_file", "pixel-icons.toml")).read_text())
+        pixels = tomllib.loads((base / cfg.get("pixel_file", "icons/pixel.toml")).read_text())
 
     with tempfile.TemporaryDirectory() as tmp:
         icons = {}

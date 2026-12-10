@@ -37,7 +37,7 @@ The script prints the size of each cut piece on every run.
 
 ## Pixel icons
 
-`pixel-icons.toml` holds the pixel art, drawn as text grids where `#` prints. Every pixel becomes the same whole number of printer dots, so the icons stay sharp on the thermal head.
+`icons/pixel.toml` holds the pixel art, drawn as text grids where `#` prints. Every pixel becomes the same whole number of printer dots, so the icons stay sharp on the thermal head.
 
 Available: `skip_previous`, `play_pause`, `skip_next`, `fast_rewind`, `fast_forward`, `play_arrow`, `pause`, `stop`, `volume_off`, `volume_down`, `volume_up`, `mic`, `mic_off`.
 

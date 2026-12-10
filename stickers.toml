@@ -1,14 +1,14 @@
 # pixel, material-rounded, material-sharp, material-outlined or phosphor.
 source = "pixel"
 # Icons for source = "pixel". Edit it to tweak or draw your own.
-pixel_file = "pixel-icons.toml"
+pixel_file = "icons/pixel.toml"
 # Material: 100 to 700. Phosphor: thin, light, regular, bold, fill or duotone.
 weight = 700
 # Material only. false gives the outline variant.
 filled = true
 
 # Names from pixel_file, https://fonts.google.com/icons or https://phosphoricons.com.
-# An entry ending in .svg is read from that path instead.
+# An entry ending in .svg is read from that path instead, such as icons/esc.svg.
 # In key order, so each row of the label matches the keyboard left to right.
 icons = [
   "mic_off",        # F6
