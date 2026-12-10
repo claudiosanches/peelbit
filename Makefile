@@ -77,13 +77,13 @@ examples: build-release ## Render every example into out/<name>
 	    $(BIN) "$$f" -o "out/$$name" >/dev/null || exit 1; \
 	done
 
-demo: build-release ## Regenerate the README demo images
-	$(BIN) examples/keyboard.toml -o target/demo/keyboard >/dev/null
-	$(BIN) examples/cables.toml -o target/demo/cables >/dev/null
-	$(BIN) demo/codes.toml -o target/demo/codes >/dev/null
-	cp target/demo/keyboard/preview.png demo/keyboard.png
-	cp target/demo/cables/preview.png demo/cables.png
-	cp target/demo/codes/preview.png demo/codes.png
+demo: build-release ## Regenerate the preview images in demo/ for every example
+	@for f in $(EXAMPLES) demo/codes.toml; do \
+	    name=$$(basename $${f%.*}); \
+	    echo "$$f -> demo/$$name.png"; \
+	    $(BIN) "$$f" -o "target/demo/$$name" >/dev/null || exit 1; \
+	    cp "target/demo/$$name/preview.png" "demo/$$name.png"; \
+	done
 
 # ── Install / Uninstall ───────────────────────────────────────────────────────
 

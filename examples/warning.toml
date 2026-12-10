@@ -1,0 +1,15 @@
+# A warning tag: a rounded reverse-video header over two lines of text, framed.
+# Run: peelbit examples/warning.toml
+
+label = "niimbot-d110-40x12"
+
+[[items]]
+border = true
+radius_mm = 1
+column = [
+  { text = "DO NOT UNPLUG", invert = true, radius_mm = 0.75 },
+  { text = "Router and modem\nAsk before moving", text_size_mm = 0.9 },
+]
+
+[text]
+size_mm = 1.8
