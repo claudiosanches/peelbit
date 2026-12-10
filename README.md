@@ -17,8 +17,10 @@ The cable tags example: text in the built-in pixel font, and an icon with text.
 Needs Rust 1.89 or newer.
 
 ```
-cargo install --path .
+make install
 ```
+
+This puts `peelbit` in `~/.local/bin`. Set `PREFIX` to install elsewhere, or use `cargo install --path .` for `~/.cargo/bin`. `make help` lists the other tasks: tests, lint, rendering the examples and regenerating the demo images.
 
 ## Usage
 
