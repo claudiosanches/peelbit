@@ -1,0 +1,112 @@
+# Development
+
+peelbit is a single Rust binary. It needs Rust 1.89 or newer. Lua 5.4 is compiled in, so there is nothing else to install.
+
+## Tasks
+
+`make help` lists them:
+
+| Target | |
+| --- | --- |
+| `make build`, `make build-release` | Build in debug or release mode |
+| `make test` | Run the tests |
+| `make lint` | Check formatting and run Clippy with warnings as errors |
+| `make ci` | `lint` and `test`, as before a commit |
+| `make fmt` | Format the code |
+| `make audit` | Check dependencies for security advisories, with `cargo audit` |
+| `make run CONFIG=file` | Render a config |
+| `make examples` | Render every example into `out/NAME` |
+| `make demo` | Render every example and update the images in `demo/` |
+| `make install`, `make uninstall` | Install into `PREFIX/bin`, `~/.local/bin` by default |
+| `make install-cargo`, `make uninstall-cargo` | Install with `cargo install` into `~/.cargo/bin` |
+| `make clean` | Remove build output and `out/` |
+
+## How a run works
+
+1. [config.rs](../src/config.rs) reads TOML, or runs the Lua script, into the schema, then checks every block.
+2. The label preset is resolved into a size and resolution, and [layout.rs](../src/layout.rs) splits the label into cells.
+3. Icons are loaded and the font is opened, once for the run.
+4. [block.rs](../src/block.rs) draws each distinct item into its cell size, walking the block tree: rows and columns, borders, tables, and the leaves from [text.rs](../src/text.rs), [icons.rs](../src/icons.rs), [codes.rs](../src/codes.rs) and [image.rs](../src/image.rs).
+5. [main.rs](../src/main.rs) fills the labels with items, `layout.rs` centers each in its cell and draws the cut marks, and [output.rs](../src/output.rs) writes the PNGs and the preview.
+6. With `--print`, each label is turned to the print head and sent by [niimbot.rs](../src/niimbot.rs) over [link.rs](../src/link.rs).
+
+Everything is drawn into a [Bitmap](../src/bitmap.rs): one byte per printer dot, 0 for blank and 255 for ink, so layout works in whole dots from the start.
+
+| File | |
+| --- | --- |
+| `main.rs` | Command line, the run, summary and JSON, output file names |
+| `config.rs` | Config schema, validation, Lua, presets |
+| `layout.rs` | Cell grid, placing items in cells, cut marks |
+| `block.rs` | Block tree layout: rows, columns, borders, reverse video, tables, lines |
+| `text.rs` | Pixel and outline fonts, accent composition |
+| `pixel.rs` | Text grid parsing for pixel icons and fonts |
+| `icons.rs`, `svg.rs` | Icon sources, download cache, SVG rendering |
+| `image.rs` | PNG loading, resampling, dithering |
+| `codes.rs` | QR codes, Data Matrix codes, barcodes |
+| `bitmap.rs` | The bitmap and its drawing operations |
+| `output.rs` | Label PNGs and the preview |
+| `link.rs` | Bluetooth RFCOMM and serial connections |
+| `niimbot.rs` | Niimbot protocol and print job |
+
+The built-in presets, pixel icons and pixel font are in [assets](../assets) and compiled into the binary.
+
+## Conventions
+
+- Every function, struct, enum and field has a doc comment, with `# Arguments` and `# Errors` sections where they apply. Clippy's `missing_docs_in_private_items` lint enforces it.
+- Code comments explain what the code does not show. They do not repeat it.
+- Errors use `anyhow` with context that names the file and the block, so a message says where the problem is.
+- A config field that does not apply to a block is an error, never ignored. New fields need a rule in `Block::validate`.
+- Commits follow Conventional Commits: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`.
+
+## Checking a change
+
+Tests cover the layout rules, the encoders and the protocol framing. Some things need a look as well:
+
+- **Rendering.** Render the examples before and after a change and compare: `make examples`, copy `out/`, change, `make examples` again, then `diff -r`. Or run `make demo` and see which images in `demo/` git reports as changed.
+- **Codes.** A code can render and still not scan. Decode the label PNGs with a reader such as [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp). The PNGs are transparent, so put them on white first, and enlarge them so each module is several pixels:
+
+  ```python
+  import sys
+  import zxingcpp
+  from PIL import Image
+
+  for path in sys.argv[1:]:
+      img = Image.open(path).convert("RGBA")
+      flat = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img).convert("L")
+      flat = flat.resize((flat.width * 4, flat.height * 4), Image.NEAREST)
+      for r in zxingcpp.read_barcodes(flat):
+          print(path, r.format.name, r.text)
+  ```
+
+  Run it with `pip install zxing-cpp pillow`, as `python decode.py out/label-*.png`.
+
+## Adding things
+
+- **A preset:** add a table to [assets/presets.toml](../assets/presets.toml), and a row to the presets table in [config.md](config.md#label).
+- **A pixel icon:** add a grid to [assets/pixel-icons.toml](../assets/pixel-icons.toml). Name it after the Material Symbols icon it stands for, so switching `icons.source` keeps configs working. Keep it at 9 pixels or less, which a test checks.
+- **A pixel font glyph:** see [Pixel icons and fonts](pixel-art.md#fonts).
+- **A barcode type:** add it to `Symbology` in `config.rs`, with its name and the data it accepts, then to `encode` in `codes.rs`. Check it decodes, and add it to the table in [config.md](config.md#barcodes).
+- **A block field:** add it to `Spec`, give it a rule in `Block::validate`, use it in `block.rs`, and document it in the block fields table.
+- **A printer:** the protocol is documented by the [NiimBlue project](https://printers.niim.blue/interfacing/proto/). Models differ in their print sequence and image packets, which live in `Printer::print` and `send_row`.
+
+## The Niimbot protocol
+
+Every packet is `55 55`, a command byte, a length byte, the data, a checksum, and `aa aa`. The checksum is the XOR of the command, the length and every data byte. Each request gets a reply with its own command byte, listed below. A reply to a setting carries `01` for success.
+
+The D110 print job:
+
+| Step | Request | Data | Reply |
+| --- | --- | --- | --- |
+| Density | `21` | density | `31` |
+| Label type | `23` | `01`, labels with gaps | `33` |
+| Start the job | `01` | `01` | `02` |
+| Per page: clear | `20` | `01` | `30` |
+| Start the page | `03` | `01` | `04` |
+| Page size | `13` | rows, then columns, each 2 bytes big-endian | `14` |
+| Quantity | `15` | `00 01` | `16` |
+| Each row | `84` blank, `85` bitmap | row number, 3 count bytes, repeat, bits | none |
+| End the page | `e3` | `01` | `e4` |
+| Status, until the page is done | `a3` | `01` | `b3` |
+| End the job, until it answers `01` | `f3` | `01` | `f4` |
+
+Rows run across the 96-dot head, first dot in the high bit of the first byte, with 1 for ink. `40` with a key reads printer information: `08` model, `09` firmware, `0a` battery, `0b` serial, `0c` hardware.

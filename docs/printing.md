@@ -1,0 +1,77 @@
+# Printing
+
+There are two ways to print: import the label PNGs in the printer's app, or send them from the terminal with `--print`.
+
+## From the printer's app
+
+1. Render the config: `peelbit label.toml`.
+2. Copy `out/label-1.png` to the device running the printer's app.
+3. In the app, make a new label of the same size, such as 40 x 12 mm, add the PNG as an image, and size it to cover the whole label.
+
+The PNG has one pixel per printer dot, so at the label's exact size nothing gets rescaled. With `output.threshold` on, the default, every dot is pure black or blank, so the app has no grey to dither. For a grid label, the files in `out/items/` are single items to arrange by hand.
+
+## From the terminal
+
+`--print` sends the labels straight to a Niimbot printer. It follows the print sequence of the D110 as documented by the [NiimBlue project](https://printers.niim.blue), over classic Bluetooth or a USB serial device. It works on Linux only.
+
+This is experimental. It has not been verified on a printer yet, so start with `--printer-info`, which uses no label, and print one label before a batch.
+
+### Find the printer
+
+Turn the printer on and close its phone app, since the printer takes one connection at a time. Then scan:
+
+```
+bluetoothctl --timeout 15 scan on
+```
+
+The printer shows up by model, such as `D110-XXXX`. Niimbot printers have two Bluetooth addresses: one for Bluetooth Low Energy, which the phone app uses, and one for classic Bluetooth, which peelbit uses. If two `D110` entries appear, try each. If connecting fails, pair first:
+
+```
+bluetoothctl pair AA:BB:CC:DD:EE:FF
+```
+
+A printer connected by USB may show up as a serial device such as `/dev/ttyACM0`. Pass that path instead of an address. Opening it needs permission on the device, which usually means being in the `dialout` group, or `uucp` on Arch.
+
+### Check the connection
+
+```
+peelbit --printer-info --printer AA:BB:CC:DD:EE:FF
+```
+
+It prints the printer's model number, battery level, firmware and hardware versions, and serial number, one per line. Anything the printer does not report shows as `unknown`.
+
+Set `PEELBIT_PRINTER` to skip `--printer` from then on:
+
+```
+export PEELBIT_PRINTER=AA:BB:CC:DD:EE:FF
+```
+
+### Print
+
+```
+peelbit label.toml --print
+peelbit label.toml --print --density 3
+```
+
+peelbit writes the files as usual, then sends every label as one print job, one page per label, and waits for each to come out.
+
+- `--density` sets the darkness: 1 to 3 on a D110, 2 by default. Raise it if thin lines come out faint.
+- The print head runs across the label's short side. A label longer than the head is turned a quarter clockwise, so its left edge comes out first. A label narrower than the head is centered on it.
+- The head width comes from the label's `print_width_mm`, or the label's short side when that is not set. A label wider than the head both ways is an error.
+- Each label prints once. For more, raise `copies` in the config, which repeats the item list, or run the command again.
+
+### Problems
+
+| Message | Cause |
+| --- | --- |
+| `no printer given` | Pass `--printer`, or set `PEELBIT_PRINTER`. |
+| `Host is down` | The printer is off, out of range, or connected to a phone. Close the phone app, or turn Bluetooth off on the phone. |
+| `Connection refused` | The address may be the Bluetooth Low Energy one. Try the other address, or pair first. |
+| `Permission denied` | For a serial device, your user cannot open it. Join the `dialout` group and log in again. |
+| `no reply from the printer` | Connected, but the printer did not answer. It may be a model that speaks another version of the protocol. |
+| `the printer refused the density` | The density is out of the printer's range. Try a lower `--density`. |
+| `the printer reported error 0x..` | The printer stopped with an error, such as no labels loaded or the lid open. The [protocol page](https://printers.niim.blue/interfacing/proto/) lists the codes. |
+
+### Other printers
+
+The protocol is shared across Niimbot printers, but the print sequence and image packets differ by model and firmware. peelbit sends the D110's sequence, which NiimBlue lists for the D110 and D11. Other models may work or may need changes in [src/niimbot.rs](../src/niimbot.rs). For another printer's label size and resolution, set them in the config's [label](config.md#label) table.

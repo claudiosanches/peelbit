@@ -2,7 +2,8 @@
 # `preset = "<name>"` inside its [label] table to override some fields.
 #
 # dpi: printer resolution.
-# print_width_mm: width of the print head, used only to warn about labels wider than it.
+# print_width_mm: width of the print head. Labels wider than it get a warning,
+# and --print lays labels across it.
 # width_mm, height_mm: label size, in the orientation you design it.
 # margin_mm: blank border kept on every side.
 

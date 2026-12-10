@@ -2,10 +2,12 @@
 
 A config is a TOML file, or a Lua script that returns the same structure as a table. It sets the label, the items to print, and options. peelbit checks the whole config before drawing anything, and rejects unknown keys and fields that do not apply, so a mistake shows up as an error that names where it is.
 
+This page covers every config field. The [command line](cli.md) page covers flags, output files, JSON output and warnings. [Printing](printing.md) and [pixel icons and fonts](pixel-art.md) have their own pages.
+
 ```toml
 label = "niimbot-d110-40x12"
 items = [
-  { qr = "https://example.com", text = "example.com", position = "right" },
+  { qr = "https://example.com/manual", text = "Manual", position = "right" },
   { text = "HDMI 1" },
 ]
 copies = 1
@@ -38,7 +40,7 @@ A preset name, or a table:
 | `width_mm` | number | from preset | Label width |
 | `height_mm` | number | from preset | Label height |
 | `margin_mm` | number | from preset, else `0` | Blank border on every side |
-| `print_width_mm` | number | from preset | Print head width, only used to warn about labels wider than it |
+| `print_width_mm` | number | from preset | Print head width. peelbit warns about labels wider than it, and `--print` lays labels across it. |
 
 `peelbit --list` shows the presets. They are defined in [assets/presets.toml](../assets/presets.toml):
 
@@ -100,6 +102,7 @@ The item gets its whole cell, and the result is centered in it. A block that end
 - A barcode is as wide as fits, with a whole number of dots per module, and as tall as the space. `size_mm` fixes its height.
 - A caption takes its room first, and the image or code fits in what is left.
 - A block with `border` or `invert` fills the whole cell when it is the item. Inside a row, it spans the row's height and keeps its own width. Inside a column, it spans the column's width and keeps its own height.
+- That span is the whole space when the row or column is the item, or sits inside a border or inverted box. When it is nested in another row or column, the span is its largest block, so the codes beside it keep their room.
 - In a row or column, fixed blocks are drawn first. Images, codes, blocks with `grow`, and rows or columns that hold any of them split the space left over equally. Images and 2D codes with `size_mm` stay fixed. A `grow` block keeps its whole share, with its content centered.
 - A `line` spans the other blocks of its row or column.
 - In a table, each column is as wide as its widest cell. Cells in a row share a baseline, and every row leaves room for descenders, so one-line rows are the same height. Short rows get empty cells.
@@ -201,10 +204,10 @@ The run prints the cell size, which is the size of each piece once cut.
 | --- | --- | --- | --- |
 | `source` | string | `pixel` | Default icon set |
 | `size_mm` | number | `3.5` | Longest side of the icon box |
-| `weight` | number or string | set default | Material: 100 to 700. Phosphor: `thin`, `light`, `regular`, `bold`, `fill`, `duotone`. |
+| `weight` | number or string | `700` for Material, `fill` for Phosphor | Material: 100 to 700 in steps of 100. Phosphor: `thin`, `light`, `regular`, `bold`, `fill`, `duotone`. |
 | `filled` | bool | `true` | Material only: the filled variant |
 | `trim` | `set`, `each`, `none` | `set` | Crop SVG padding shared by all icons, each icon's own, or none |
-| `pixel_file` | path | | Extra pixel icons, added to or replacing the built-in ones |
+| `pixel_file` | path | | Extra pixel icons, added to or replacing the built-in ones. See [Pixel icons and fonts](pixel-art.md). |
 
 Sources:
 
@@ -212,7 +215,9 @@ Sources:
 - `material-rounded`, `material-sharp`, `material-outlined`: [Material Symbols](https://fonts.google.com/icons), by the name shown there, such as `home` or `volume_up`.
 - `phosphor`: [Phosphor Icons](https://phosphoricons.com), such as `house`.
 
-One icon can use another set with a prefix, as in `material-rounded:home`. A name ending in `.svg` is a file. Material and Phosphor icons are downloaded from jsDelivr on first use and cached in `~/.cache/peelbit`.
+One icon can use another set with a prefix, as in `material-rounded:home`. `weight` and `filled` apply to the default set only, so a prefixed icon gets its set's defaults. A name ending in `.svg` is a file. Material and Phosphor icons are downloaded from jsDelivr on first use and cached in `~/.cache/peelbit`, or `$XDG_CACHE_HOME/peelbit`, so later runs work offline.
+
+All pixel icons drawn at one size share a whole number of dots per pixel, set by the largest of them, so they line up. SVG icons scale to fill the icon box.
 
 ## text
 
@@ -232,9 +237,9 @@ The pixel font is 5 x 7 with 2 rows of descenders, in [assets/pixel-font.toml](.
 | `2.7` | 3 | 2.63 mm |
 | `3.5` | 4 | 3.5 mm |
 
-It has A to Z, a to z, 0 to 9 and common punctuation, and builds accented letters from a base letter and a mark: grave, acute, circumflex, tilde, diaeresis, ring, caron and cedilla. A character it cannot draw is an error.
+It has A to Z, a to z, 0 to 9 and common punctuation, and builds accented letters from a base letter and a mark: grave, acute, circumflex, tilde, diaeresis, ring, caron and cedilla. A character it cannot draw is an error. To add characters or draw your own font, see [Pixel icons and fonts](pixel-art.md#fonts).
 
-Outline fonts look smoother but can break up at small sizes. Set `output.threshold = false` if thin strokes disappear.
+An outline font is a `.ttf`, `.otf` or `.ttc` file relative to the config, or the family name of an installed font. `size_mm` is still the capital height, measured from the font's own `H`. Outline fonts look smoother but can break up at small sizes. Set `output.threshold = false` if thin strokes disappear.
 
 ## style
 
@@ -253,7 +258,7 @@ Outline fonts look smoother but can break up at small sizes. Set `output.thresho
 | `threshold` | bool | `true` | Pure black or transparent dots, with no grey for the printer to dither |
 | `preview_scale` | integer | `8` | Zoom of `preview.png` |
 
-peelbit writes `label-N.png` for each label, `items/NAME.png` for each distinct item, and `preview.png`. It deletes those files from an earlier run first and leaves the rest of the folder alone. Item names come from the icon, text, barcode data or first table cell, as in `volume_up-speakers.png`.
+What gets written, and how files are named, is in [Output files](cli.md#output-files).
 
 ## Lua
 
@@ -272,11 +277,11 @@ return {
 }
 ```
 
-Lua 5.4 is built in, with its standard library. Values must have the right type: `barcode = 123` is an error, `barcode = "123"` is not.
+Lua 5.4 is built in, with its standard library. The script must return a table. Values must have the right type: `barcode = 123` is an error, `barcode = "123"` is not. Errors name the field with its path, as in `items[2].row[0].barcode`, counting from 0. Paths in the config, such as `image` or `pixel_file`, are relative to the script.
 
-## Errors and warnings
+## Errors
 
-peelbit exits with status 1 and one message on an error, and with 0 otherwise. Messages name the block, as in `items[0].column[1]`, counting from 0:
+peelbit stops at the first error and names the block, as in `items[0].column[1]`, counting from 0:
 
 ```
 error: in label.toml: items[0]: ecc does not apply to a text block
@@ -284,50 +289,4 @@ error: in label.lua: items[2].row[0].barcode: invalid type: integer `123`, expec
 error: items[1]: barcode "123" is not valid ean13 (Barcode data length is invalid), which takes 12 digits, or 13 with the check digit
 ```
 
-Warnings go to stderr and do not stop the run: a label wider than the print head, an item larger than its cell, content larger than its border, and codes with 1 dot per module.
-
-## Running from scripts
-
-`--json` prints the result as JSON on stdout, with warnings inside it, and nothing on stderr:
-
-```
-peelbit label.toml --json
-```
-
-```json
-{
-  "ok": true,
-  "label": { "width_mm": 40.0, "height_mm": 12.0, "width_dots": 320, "height_dots": 96, "dpi": 203.0 },
-  "cell": { "width_mm": 39.04, "height_mm": 11.01, "columns": 1, "rows": 1 },
-  "icon_dots": null,
-  "text_dots": 1,
-  "labels": ["/home/me/out/label-1.png"],
-  "items": [
-    { "file": "/home/me/out/items/qr-ssid.png", "width_mm": 23.52, "height_mm": 8.26, "width_dots": 188, "height_dots": 66, "fits": true }
-  ],
-  "preview": "/home/me/out/preview.png",
-  "warnings": []
-}
-```
-
-Paths are absolute. On an error it prints `{"ok": false, "error": "..."}` and exits with status 1. `peelbit --list --json` prints the presets and pixel icon names.
-
-## Printing
-
-peelbit can send the labels straight to a Niimbot printer over Bluetooth, or over USB where the printer shows up as a serial device. This follows the protocol documented by the [NiimBlue project](https://printers.niim.blue) for the D110, and is experimental. It works on Linux only for now.
-
-Find the printer's address with the printer on and its phone app closed:
-
-```
-bluetoothctl --timeout 15 scan on
-```
-
-It shows up by model name, such as `D110-XXXX`. Niimbot printers have two addresses, one for Bluetooth Low Energy and one for classic Bluetooth. peelbit needs the classic one. If both appear, try each. If connecting fails, pair first with `bluetoothctl pair ADDRESS`.
-
-```
-peelbit --printer-info --printer AA:BB:CC:DD:EE:FF   # check the connection without printing
-peelbit label.toml --print --printer AA:BB:CC:DD:EE:FF
-export PEELBIT_PRINTER=AA:BB:CC:DD:EE:FF              # then --printer can be left out
-```
-
-`--density` sets the darkness, 1 to 3 on a D110, 2 by default. Each label is printed once, so use `copies` in the config for more. A label longer than the print head is turned a quarter clockwise, so its left edge comes out first.
+Problems that do not stop the run, such as an item larger than its cell, are warnings. [Errors and warnings](cli.md#errors-and-warnings) lists them.
