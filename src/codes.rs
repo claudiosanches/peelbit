@@ -2,8 +2,7 @@
 
 use anyhow::{Result, anyhow, bail};
 use barcoders::sym::{
-    codabar::Codabar, code39::Code39, code93::Code93, code128::Code128, ean8::EAN8, ean13::EAN13,
-    tf::TF,
+    code39::Code39, code93::Code93, code128::Code128, ean8::EAN8, ean13::EAN13, tf::TF,
 };
 use qrcode::{EcLevel, QrCode};
 
@@ -144,8 +143,70 @@ fn encode(data: &str, symbology: Symbology) -> Result<Vec<u8>> {
             EAN13::new(format!("0{data}"))?.encode()
         }
         Symbology::Itf => TF::interleaved(data)?.encode(),
-        Symbology::Codabar => Codabar::new(data)?.encode(),
+        Symbology::Codabar => codabar(data)?,
     };
+    Ok(modules)
+}
+
+/// Codabar characters and their 7 elements, bar first, a set bit for a wide one.
+const CODABAR: [(char, u8); 20] = [
+    ('0', 0b0000011),
+    ('1', 0b0000110),
+    ('2', 0b0001001),
+    ('3', 0b1100000),
+    ('4', 0b0010010),
+    ('5', 0b1000010),
+    ('6', 0b0100001),
+    ('7', 0b0100100),
+    ('8', 0b0110000),
+    ('9', 0b1001000),
+    ('-', 0b0001100),
+    ('$', 0b0011000),
+    (':', 0b1000101),
+    ('/', 0b1010001),
+    ('.', 0b1010100),
+    ('+', 0b0010101),
+    ('A', 0b0011010),
+    ('B', 0b0101001),
+    ('C', 0b0001011),
+    ('D', 0b0001110),
+];
+
+/// Encodes Codabar with wide elements 2 modules and a narrow space between characters.
+///
+/// barcoders swaps the B and C patterns and draws + wrong, so this is done here.
+///
+/// # Arguments
+///
+/// * `data` - The text, starting and ending with a letter from A to D.
+///
+/// # Errors
+///
+/// If the start or stop letter is missing or a character is not in Codabar.
+fn codabar(data: &str) -> Result<Vec<u8>> {
+    let chars: Vec<char> = data.chars().collect();
+    let is_guard = |c: &char| ('A'..='D').contains(c);
+    if chars.len() < 3 || !is_guard(&chars[0]) || !is_guard(&chars[chars.len() - 1]) {
+        bail!("needs a start and stop letter from A to D around the data");
+    }
+    let mut modules = Vec::new();
+    for (i, c) in chars.iter().enumerate() {
+        if i > 0 && i < chars.len() - 1 && is_guard(c) {
+            bail!("{c:?} is only allowed at the start and end");
+        }
+        let (_, pattern) = CODABAR
+            .iter()
+            .find(|(k, _)| k == c)
+            .ok_or_else(|| anyhow!("{c:?} is not a Codabar character"))?;
+        if i > 0 {
+            modules.push(0);
+        }
+        for e in 0..7 {
+            let wide = pattern >> (6 - e) & 1 == 1;
+            let ink = u8::from(e % 2 == 0);
+            modules.extend(std::iter::repeat_n(ink, if wide { 2 } else { 1 }));
+        }
+    }
     Ok(modules)
 }
 
@@ -235,6 +296,17 @@ mod tests {
             (2, 134, 40)
         );
         assert!(barcode("123", Symbology::Ean13, 0, None, 200, 40).is_err());
+    }
+
+    #[test]
+    fn codabar_uses_the_standard_patterns() {
+        let modules = codabar("B1A").unwrap();
+        // B is narrow bar, wide space, bar, wide space, bar, space, wide bar.
+        assert_eq!(&modules[..10], &[1, 0, 0, 1, 0, 0, 1, 0, 1, 1]);
+        // Three wide elements in A and B, two in 1, and two gaps.
+        assert_eq!(modules.len(), 10 + 1 + 9 + 1 + 10);
+        assert!(codabar("123").is_err());
+        assert!(codabar("A1B2C").is_err());
     }
 
     #[test]
