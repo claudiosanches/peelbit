@@ -1,0 +1,50 @@
+# pixel, material-rounded, material-sharp, material-outlined or phosphor.
+source = "pixel"
+# Icons for source = "pixel". Edit it to tweak or draw your own.
+pixel_file = "pixel-icons.toml"
+# Material: 100 to 700. Phosphor: thin, light, regular, bold, fill or duotone.
+weight = 700
+# Material only. false gives the outline variant.
+filled = true
+
+# Names from pixel_file, https://fonts.google.com/icons or https://phosphoricons.com.
+# An entry ending in .svg is read from that path instead.
+# In key order, so each row of the label matches the keyboard left to right.
+icons = [
+  "mic_off",        # F6
+  "skip_previous",  # F7
+  "play_pause",     # F8
+  "skip_next",      # F9
+  "volume_off",     # F10
+  "volume_down",    # F11
+  "volume_up",      # F12
+]
+# The list is repeated this many times. Extra cells spill onto label-2.png etc.
+copies = 2
+# Not used by pixel icons.
+# set: crop the padding shared by all icons, keeping their relative sizes.
+# each: crop every icon to its own ink. none: keep the icon set's padding.
+trim = "set"
+
+[label]
+width_mm = 30
+height_mm = 12
+dpi = 203
+margin_mm = 0.5
+
+[grid]
+columns = 7
+rows = 2
+gap_mm = 0.5
+# Longest side of the icon box. Pixel icons round down to whole dots per pixel.
+icon_mm = 3.5
+# Reverse video: a black block per cell with the icon cut out of it.
+invert = false
+# none, ticks (cut marks in the margin) or lines (dotted, through the gaps).
+guides = "ticks"
+
+[output]
+dir = "out"
+# Pure black or transparent pixels, no grey edges for the printer to dither.
+threshold = true
+preview_scale = 8
