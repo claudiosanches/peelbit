@@ -1,12 +1,16 @@
 # peelbit
 
-Print-ready label PNGs for thermal label printers. peelbit lays out icons on a label and writes them at the printer's exact resolution, one pixel per printer dot, so nothing gets rescaled or dithered on the way to the printer.
+Print-ready label PNGs for thermal label printers. peelbit lays out icons and text on a label and writes them at the printer's exact resolution, one pixel per printer dot, so nothing gets rescaled or dithered on the way to the printer.
 
 It started as media key stickers for an 8BitDo C64 keyboard, printed on a Niimbot D110.
 
 ![Media key stickers on a 30 x 12 mm label](demo/keyboard.png)
 
 The keyboard example, enlarged: mic mute, previous, play/pause, next, mute, volume down and volume up for F6 to F12, twice per label.
+
+![Cable tags on a 40 x 12 mm label](demo/cables.png)
+
+The cable tags example: text in the built-in pixel font, and an icon with text.
 
 ## Install
 
@@ -34,12 +38,13 @@ In the printer's app, import a label PNG and set it to the label's exact size so
 
 ## Configuration
 
-Start from [examples/keyboard.toml](examples/keyboard.toml). Every setting has a comment. Unknown keys are rejected, so typos show up as errors.
+Start from [examples/keyboard.toml](examples/keyboard.toml) or [examples/cables.toml](examples/cables.toml). Every setting has a comment. Unknown keys are rejected, so typos show up as errors.
 
 - `label`: a preset name, or a table with `dpi`, `width_mm`, `height_mm` and `margin_mm`. A table can start from a preset with `preset = "..."` and override some fields.
-- `items` and `copies`: what goes in the cells and how many times the list repeats
+- `items` and `copies`: what goes in the cells and how many times the list repeats. An item is an icon name, or a table with `icon`, `text` or both.
 - `[grid]`: `columns`, `rows`, `gap_mm`, `guides` (cut marks) and `invert` (reverse video)
 - `[icons]`: `source`, `size_mm`, and for SVG sets `weight`, `filled` and `trim`
+- `[text]`: `font`, `size_mm` (capital letter height), and `position` and `spacing_mm` for items with an icon
 - `[output]`: `dir`, `threshold` and `preview_scale`
 
 The run prints the size of each cut piece.
@@ -60,8 +65,18 @@ The pixel icon names match Material Symbols, so switching `source` keeps the sam
 
 Material and Phosphor icons are downloaded from jsDelivr on first use and cached in `~/.cache/peelbit`.
 
+## Text
+
+`font` picks how text is drawn:
+
+- `pixel`: the built-in pixel font in [assets/pixel-font.toml](assets/pixel-font.toml), in the same `#` grid format as the icons. Like the icons, it prints on whole dots.
+- A path to a `.toml` file: your own pixel font in that format.
+- A path to a `.ttf`, `.otf` or `.ttc` file, or the name of an installed font such as `DejaVu Sans`. Outline fonts look smoother but can break up at small sizes. Set `output.threshold = false` if thin strokes disappear.
+
+`"\n"` in a text starts a new line. Lines are centered.
+
 ## Licenses
 
-The code and the pixel icons are MIT licensed, see [LICENSE](LICENSE).
+The code, the pixel icons and the pixel font are MIT licensed, see [LICENSE](LICENSE).
 
 Material Symbols (Apache 2.0) and Phosphor Icons (MIT) are downloaded when used and are not part of this repository.

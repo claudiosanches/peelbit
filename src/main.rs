@@ -7,6 +7,7 @@ mod layout;
 mod output;
 mod pixel;
 mod svg;
+mod text;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,10 +17,11 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 
 use crate::bitmap::Bitmap;
-use crate::config::{Config, IconOptions, Item, Label};
+use crate::config::{Config, IconOptions, Item, Label, TextPosition};
 use crate::layout::Layout;
+use crate::text::Font;
 
-/// Lays out icons on labels and writes them as PNGs at the printer's exact resolution.
+/// Lays out icons and text on labels and writes them as PNGs at the printer's exact resolution.
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -60,7 +62,7 @@ fn main() -> ExitCode {
 ///
 /// # Errors
 ///
-/// If the config is invalid, an icon cannot be loaded, or a file cannot be written.
+/// If the config is invalid, an icon or font cannot be loaded, or a file cannot be written.
 fn run(cli: Cli) -> Result<()> {
     if cli.list {
         return list();
@@ -85,7 +87,8 @@ fn run(cli: Cli) -> Result<()> {
             unique.push(item);
         }
     }
-    let (contents, dots) = render_items(&unique, &cfg.icons, &base, &label)?;
+    let rendered = render_items(&unique, &cfg, &base, &label)?;
+    let contents = &rendered.contents;
     let too_big = contents
         .values()
         .any(|c| c.bitmap.width as f64 > layout.cell_w || c.bitmap.height as f64 > layout.cell_h);
@@ -99,8 +102,8 @@ fn run(cli: Cli) -> Result<()> {
 
     let out = cli.out.unwrap_or_else(|| cfg.output.dir.clone());
     prepare_out(&out)?;
-    let labels = write_labels(&cfg, &layout, &label, &contents, &out)?;
-    write_items(&cfg, &layout, &label, &unique, &contents, &out)?;
+    let labels = write_labels(&cfg, &layout, &label, contents, &out)?;
+    write_items(&cfg, &layout, &label, &unique, contents, &out)?;
     output::write_preview(&labels, cfg.output.preview_scale, &out.join("preview.png"))?;
 
     let side = contents
@@ -119,10 +122,12 @@ fn run(cli: Cli) -> Result<()> {
         layout.columns,
         layout.rows
     );
-    print!("item   {:.2} mm max side", label.mm(side as f64));
-    match dots {
-        Some(d) => println!(", {d} dots per pixel"),
-        None => println!(),
+    println!("item   {:.2} mm max side", label.mm(side as f64));
+    if let Some(d) = rendered.icon_dots {
+        println!("icons  {d} dots per pixel");
+    }
+    if let Some(d) = rendered.text_dots {
+        println!("text   {d} dots per pixel");
     }
     println!(
         "wrote  {} label(s) and {} item(s) to {}, preview at {}",
@@ -168,26 +173,34 @@ fn list() -> Result<()> {
     Ok(())
 }
 
+/// Rendered items and the scales they used.
+struct Rendered<'a> {
+    /// Content per unique item.
+    contents: HashMap<&'a Item, Content>,
+    /// Printer dots per pixel of pixel icons, if any were used.
+    icon_dots: Option<u32>,
+    /// Printer dots per pixel of the pixel font, if it was used.
+    text_dots: Option<u32>,
+}
+
 /// Renders every unique item.
-///
-/// Returns each item's content, and the dots per pixel of pixel icons if any were used.
 ///
 /// # Arguments
 ///
 /// * `items` - The items, without duplicates.
-/// * `icon_opts` - Icon options from the config.
+/// * `cfg` - The config, for its icon and text options.
 /// * `base` - Folder that local files are relative to.
 /// * `label` - The label, for converting millimeters to dots.
 ///
 /// # Errors
 ///
-/// If an item is empty or its icon cannot be loaded.
+/// If an item is empty, or its icon or text cannot be rendered.
 fn render_items<'a>(
     items: &[&'a Item],
-    icon_opts: &IconOptions,
+    cfg: &Config,
     base: &Path,
     label: &Label,
-) -> Result<(HashMap<&'a Item, Content>, Option<u32>)> {
+) -> Result<Rendered<'a>> {
     let mut names: Vec<&str> = Vec::new();
     for item in items {
         if let Some(icon) = item.icon()
@@ -196,38 +209,111 @@ fn render_items<'a>(
             names.push(icon);
         }
     }
-    let icons = icons::build(&names, icon_opts, base, label)?;
+    let icons = icons::build(&names, &cfg.icons, base, label)?;
+    let font = match items.iter().any(|i| i.text().is_some()) {
+        true => Some(Font::load(&cfg.text.font, base)?),
+        false => None,
+    };
+    let cap = label.dots(cfg.text.size_mm);
+    let spacing = label.dots(cfg.text.spacing_mm);
 
     let mut contents = HashMap::new();
     let mut used: Vec<String> = Vec::new();
+    let mut text_dots = None;
     for item in items {
-        let Some(icon) = item.icon() else {
-            bail!("an item has nothing to draw");
+        let icon = item.icon().map(|name| &icons.bitmaps[name]);
+        let text = match (item.text(), &font) {
+            (Some(text), Some(font)) => {
+                let (bm, dots) = font
+                    .render(text, cap)
+                    .with_context(|| format!("text {text:?}"))?;
+                text_dots = text_dots.or(dots);
+                Some(bm)
+            }
+            _ => None,
         };
-        let mut name = file_stem(icon);
+        let bitmap = match (icon, &text) {
+            (Some(icon), Some(text)) => combine(icon, text, cfg.text.position, spacing),
+            (Some(icon), None) => icon.clone(),
+            (None, Some(text)) => text.clone(),
+            (None, None) => bail!("an item has neither icon nor text"),
+        };
+        let stem = item_stem(item);
+        let mut name = stem.clone();
         let mut n = 2;
         while used.contains(&name) {
-            name = format!("{}-{n}", file_stem(icon));
+            name = format!("{stem}-{n}");
             n += 1;
         }
         used.push(name.clone());
-        let bitmap = icons.bitmaps[icon].clone();
         contents.insert(*item, Content { name, bitmap });
     }
-    Ok((contents, icons.dots))
+    Ok(Rendered {
+        contents,
+        icon_dots: icons.dots,
+        text_dots,
+    })
 }
 
-/// Returns a file name for an icon: `material-rounded:home` gives `home`, `icons/esc.svg` gives `esc`.
+/// Puts text below or right of an icon, centered on the other axis.
 ///
 /// # Arguments
 ///
-/// * `icon` - Icon name as written in the config.
-fn file_stem(icon: &str) -> String {
-    let icon = icon.rsplit_once(':').map_or(icon, |(_, name)| name);
-    Path::new(icon)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| icon.to_string())
+/// * `icon` - The icon.
+/// * `text` - The rendered text.
+/// * `position` - Where the text goes.
+/// * `spacing` - Dots between icon and text.
+fn combine(icon: &Bitmap, text: &Bitmap, position: TextPosition, spacing: u32) -> Bitmap {
+    let center = |outer: u32, inner: u32| ((outer - inner) / 2) as i64;
+    match position {
+        TextPosition::Below => {
+            let w = icon.width.max(text.width);
+            let mut bm = Bitmap::new(w, icon.height + spacing + text.height);
+            bm.draw(icon, center(w, icon.width), 0);
+            bm.draw(text, center(w, text.width), (icon.height + spacing) as i64);
+            bm
+        }
+        TextPosition::Right => {
+            let h = icon.height.max(text.height);
+            let mut bm = Bitmap::new(icon.width + spacing + text.width, h);
+            bm.draw(icon, 0, center(h, icon.height));
+            bm.draw(text, (icon.width + spacing) as i64, center(h, text.height));
+            bm
+        }
+    }
+}
+
+/// Returns a file name for an item, from its icon name and text.
+///
+/// `material-rounded:home` gives `home`, `icons/esc.svg` gives `esc`, and the
+/// text `HDMI 1` gives `hdmi-1`.
+///
+/// # Arguments
+///
+/// * `item` - The item.
+fn item_stem(item: &Item) -> String {
+    let mut parts = Vec::new();
+    if let Some(icon) = item.icon() {
+        let icon = icon.rsplit_once(':').map_or(icon, |(_, name)| name);
+        let stem = Path::new(icon)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned());
+        parts.push(stem.unwrap_or_else(|| icon.to_string()));
+    }
+    if let Some(text) = item.text() {
+        let slug: String = text
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .collect();
+        let slug = slug
+            .split('-')
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
+        parts.push(if slug.is_empty() { "text".into() } else { slug });
+    }
+    parts.join("-")
 }
 
 /// Creates the output folders and removes PNGs left by an earlier run.

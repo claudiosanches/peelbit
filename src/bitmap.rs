@@ -123,6 +123,20 @@ impl Bitmap {
         (x0 < x1).then(|| (x0, y0, x1 - x0, y1 - y0))
     }
 
+    /// Returns a copy of a region.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Left edge of the region.
+    /// * `y` - Top edge of the region.
+    /// * `w` - Width of the region.
+    /// * `h` - Height of the region.
+    pub fn crop(&self, x: u32, y: u32, w: u32, h: u32) -> Bitmap {
+        let mut out = Bitmap::new(w, h);
+        out.draw(self, -(x as i64), -(y as i64));
+        out
+    }
+
     /// Sets every dot to 0 or 255, splitting at half coverage.
     pub fn threshold(&mut self) {
         for v in &mut self.data {
@@ -187,6 +201,7 @@ mod tests {
         assert_eq!(bm.ink_box(), None);
         bm.fill_rect(1, 2, 3, 1, 255);
         assert_eq!(bm.ink_box(), Some((1, 2, 3, 1)));
+        assert_eq!(bm.crop(1, 2, 3, 1).data, vec![255; 3]);
     }
 
     #[test]

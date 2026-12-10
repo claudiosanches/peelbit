@@ -26,6 +26,9 @@ pub struct Config {
     /// Where icons come from and how big they are.
     #[serde(default)]
     pub icons: IconOptions,
+    /// Font, size and placement of text.
+    #[serde(default)]
+    pub text: TextOptions,
     /// What gets written.
     #[serde(default)]
     pub output: OutputOptions,
@@ -143,7 +146,7 @@ pub fn presets() -> Result<BTreeMap<String, LabelTable>> {
 pub enum Item {
     /// An icon name, as in `items = ["mic_off"]`.
     Icon(String),
-    /// A table, as in `items = [{ icon = "mic_off" }]`.
+    /// A table, as in `items = [{ icon = "mic_off", text = "MIC" }]`.
     Table(ItemTable),
 }
 
@@ -153,6 +156,8 @@ pub enum Item {
 pub struct ItemTable {
     /// Icon name, as for a plain string item.
     pub icon: Option<String>,
+    /// Text, one line per `\n`.
+    pub text: Option<String>,
 }
 
 impl Item {
@@ -161,6 +166,14 @@ impl Item {
         match self {
             Item::Icon(name) => Some(name),
             Item::Table(t) => t.icon.as_deref(),
+        }
+    }
+
+    /// Returns the text, if the item has any.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Item::Icon(_) => None,
+            Item::Table(t) => t.text.as_deref(),
         }
     }
 }
@@ -266,6 +279,42 @@ impl Default for IconOptions {
             trim: Trim::Set,
             size_mm: 3.5,
             pixel_file: None,
+        }
+    }
+}
+
+/// Where text goes when an item has both an icon and text.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum TextPosition {
+    /// Under the icon.
+    #[default]
+    Below,
+    /// Right of the icon.
+    Right,
+}
+
+/// Font, size and placement of text.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct TextOptions {
+    /// `pixel`, a .toml pixel font, a .ttf, .otf or .ttc file, or an installed font name.
+    pub font: String,
+    /// Height of a capital letter.
+    pub size_mm: f64,
+    /// Where text goes next to an icon.
+    pub position: TextPosition,
+    /// Space between icon and text.
+    pub spacing_mm: f64,
+}
+
+impl Default for TextOptions {
+    fn default() -> Self {
+        Self {
+            font: "pixel".into(),
+            size_mm: 2.0,
+            position: TextPosition::Below,
+            spacing_mm: 0.5,
         }
     }
 }

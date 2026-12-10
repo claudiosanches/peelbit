@@ -1,0 +1,29 @@
+# Cable tags: two names per row, cut apart and wrapped around each end.
+# Run: peelbit examples/cables.toml
+
+label = "niimbot-d110-40x12"
+
+# A table item can have an icon, text, or both. "\n" starts a new line.
+items = [
+  { text = "HDMI 1" },
+  { text = "USB-C\nDock" },
+  { text = "Monitor" },
+  { icon = "volume_up", text = "Speakers" },
+]
+
+[grid]
+columns = 2
+rows = 2
+guides = "lines"
+
+[icons]
+size_mm = 2.5
+
+[text]
+# pixel, a .toml pixel font, a .ttf/.otf/.ttc file, or an installed font name.
+font = "pixel"
+# Height of a capital letter. The pixel font rounds down to whole dots per pixel.
+size_mm = 2
+# Where text goes next to an icon: below or right.
+position = "right"
+spacing_mm = 0.75
