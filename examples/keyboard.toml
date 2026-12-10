@@ -1,0 +1,52 @@
+# Media key stickers for F6 to F12, two sets per 30 x 12 mm label.
+# Run: peelbit examples/keyboard.toml
+
+# A preset name from `peelbit --list`, or a [label] table with
+# dpi, width_mm, height_mm and margin_mm (optionally starting from a preset).
+label = "niimbot-d110-30x12"
+
+# In key order, so each row of the label matches the keyboard left to right.
+# Plain strings are icon names. "material-rounded:home" picks another source
+# for one icon. A name ending in .svg is a file next to this config.
+items = [
+  "mic_off",        # F6
+  "skip_previous",  # F7
+  "play_pause",     # F8
+  "skip_next",      # F9
+  "volume_off",     # F10
+  "volume_down",    # F11
+  "volume_up",      # F12
+]
+# The list is repeated this many times. Extra cells spill onto label-2.png etc.
+copies = 2
+
+[grid]
+columns = 7
+rows = 2
+gap_mm = 0.5
+# none, ticks (cut marks in the margin) or lines (dotted, through the gaps).
+guides = "ticks"
+# Reverse video: a black block per cell with the content cut out of it.
+invert = false
+
+[icons]
+# pixel, material-rounded, material-sharp, material-outlined or phosphor.
+source = "pixel"
+# Longest side of the icon box. Pixel icons round down to whole dots per pixel.
+size_mm = 3.5
+# Material: 100 to 700. Phosphor: thin, light, regular, bold, fill or duotone.
+# weight = 700
+# Material only. false gives the outline variant.
+# filled = true
+# SVG icons only. set: crop the padding shared by all icons. each: crop every
+# icon to its own ink. none: keep the padding.
+# trim = "set"
+# Extra pixel icons, added to or replacing the built-in ones.
+# pixel_file = "my-icons.toml"
+
+[output]
+# Relative to the current directory.
+dir = "out"
+# Pure black or transparent dots, no grey edges for the printer to dither.
+threshold = true
+preview_scale = 8

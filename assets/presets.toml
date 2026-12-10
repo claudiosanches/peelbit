@@ -1,0 +1,22 @@
+# Built-in label presets. A config picks one with `label = "<name>"`, or with
+# `preset = "<name>"` inside its [label] table to override some fields.
+#
+# dpi: printer resolution.
+# print_width_mm: width of the print head, used only to warn about labels wider than it.
+# width_mm, height_mm: label size, in the orientation you design it.
+# margin_mm: blank border kept on every side.
+
+# Niimbot D110: 203 dpi, 12 mm print head (about 96 dots).
+[niimbot-d110-30x12]
+dpi = 203
+print_width_mm = 12
+width_mm = 30
+height_mm = 12
+margin_mm = 0.5
+
+[niimbot-d110-40x12]
+dpi = 203
+print_width_mm = 12
+width_mm = 40
+height_mm = 12
+margin_mm = 0.5

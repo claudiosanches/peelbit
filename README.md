@@ -1,54 +1,67 @@
-# Keyboard stickers
+# peelbit
 
-Media key icons for a Niimbot D110 label printer, rendered as transparent PNGs that fill a 30 x 12 mm label. Made for the F keys of an 8BitDo C64 keyboard, then cut apart and stuck below each key.
+Print-ready label PNGs for thermal label printers. peelbit lays out icons on a label and writes them at the printer's exact resolution, one pixel per printer dot, so nothing gets rescaled or dithered on the way to the printer.
 
-![The pixel icon set on a 30 x 12 mm label](demo/pixel.png)
+It started as media key stickers for an 8BitDo C64 keyboard, printed on a Niimbot D110.
 
-The default pixel set, enlarged: mic mute, previous, play/pause, next, mute, volume down and volume up for F6 to F12, twice per label.
+![Media key stickers on a 30 x 12 mm label](demo/keyboard.png)
 
-## Requirements
+The keyboard example, enlarged: mic mute, previous, play/pause, next, mute, volume down and volume up for F6 to F12, twice per label.
 
-- Python 3.11 or newer
-- `rsvg-convert` (librsvg)
-- ImageMagick
+## Install
 
-On Debian or Ubuntu: `sudo apt install librsvg2-bin imagemagick`
+Needs Rust 1.89 or newer.
+
+```
+cargo install --path .
+```
 
 ## Usage
 
 ```
-./stickers.py              # reads stickers.toml, or sample.toml if that is missing
-./stickers.py other.toml
+peelbit examples/keyboard.toml   # render a config
+peelbit                          # render peelbit.toml in the current directory
+peelbit --list                   # show the label presets and pixel icons
 ```
 
-Output goes to `out/`:
+Output goes to `out/` in the current directory, or the folder given with `--out`:
 
-- `label-1.png`, `label-2.png`, ...: one full label each, one pixel per printer dot (240 x 96 at 203 dpi)
-- `icons/*.png`: each icon on its own, to arrange by hand in the Niimbot app
+- `label-1.png`, `label-2.png`, ...: one full label each, black on transparent, tagged with the printer's dpi
+- `items/*.png`: each item on its own, to arrange by hand in the printer's app
 - `preview.png`: the labels enlarged on white, for checking on screen
 
-In the Niimbot app, import a label PNG and set it to exactly 30 x 12 mm so it prints without rescaling.
+In the printer's app, import a label PNG and set it to the label's exact size so it prints without rescaling.
 
 ## Configuration
 
-Copy `sample.toml` to `stickers.toml` and edit the copy. `stickers.toml` is git-ignored, so your layout stays local. Each setting has a comment. The ones you will change most:
+Start from [examples/keyboard.toml](examples/keyboard.toml). Every setting has a comment. Unknown keys are rejected, so typos show up as errors.
 
-- `source`: `pixel`, `material-rounded`, `material-sharp`, `material-outlined` or `phosphor`
-- `icons` and `copies`: what goes on the label and how many times the list repeats
-- `[grid]`: `columns`, `rows`, `gap_mm`, `icon_mm`, `guides` (cut marks) and `invert` (reverse video)
+- `label`: a preset name, or a table with `dpi`, `width_mm`, `height_mm` and `margin_mm`. A table can start from a preset with `preset = "..."` and override some fields.
+- `items` and `copies`: what goes in the cells and how many times the list repeats
+- `[grid]`: `columns`, `rows`, `gap_mm`, `guides` (cut marks) and `invert` (reverse video)
+- `[icons]`: `source`, `size_mm`, and for SVG sets `weight`, `filled` and `trim`
+- `[output]`: `dir`, `threshold` and `preview_scale`
 
-The script prints the size of each cut piece on every run.
+The run prints the size of each cut piece.
 
-## Pixel icons
+## Presets
 
-`icons/pixel.toml` holds the pixel art, drawn as text grids where `#` prints. Every pixel becomes the same whole number of printer dots, so the icons stay sharp on the thermal head.
+Built-in presets are in [assets/presets.toml](assets/presets.toml). They cover the Niimbot D110 (203 dpi, 12 mm print head) with 30 x 12 and 40 x 12 mm labels. For another printer or size, write the values in your config's `[label]` table.
 
-Available: `skip_previous`, `play_pause`, `skip_next`, `fast_rewind`, `fast_forward`, `play_arrow`, `pause`, `stop`, `volume_off`, `volume_down`, `volume_up`, `mic`, `mic_off`.
+## Icons
 
-The names match Material Symbols, so switching `source` keeps the same `icons` list working.
+`source` picks the default set. A single item can use another set with a prefix, as in `"material-rounded:home"`, and a name ending in `.svg` is a file next to the config.
+
+- `pixel`: built-in pixel art, drawn as text grids in [assets/pixel-icons.toml](assets/pixel-icons.toml) where `#` prints. Every pixel becomes the same whole number of printer dots, so the icons stay sharp. Add or replace icons with `pixel_file`.
+- `material-rounded`, `material-sharp`, `material-outlined`: [Material Symbols](https://fonts.google.com/icons)
+- `phosphor`: [Phosphor Icons](https://phosphoricons.com)
+
+The pixel icon names match Material Symbols, so switching `source` keeps the same `items` list working.
+
+Material and Phosphor icons are downloaded from jsDelivr on first use and cached in `~/.cache/peelbit`.
 
 ## Licenses
 
 The code and the pixel icons are MIT licensed, see [LICENSE](LICENSE).
 
-[Material Symbols](https://fonts.google.com/icons) (Apache 2.0) and [Phosphor Icons](https://phosphoricons.com) (MIT) are downloaded from jsDelivr into `cache/` when used. They are not part of this repository.
+Material Symbols (Apache 2.0) and Phosphor Icons (MIT) are downloaded when used and are not part of this repository.

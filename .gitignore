@@ -1,7 +1,7 @@
-/cache/
+/target/
 /out/
-__pycache__/
+# Personal configs, picked up by default from the current directory.
+/peelbit.toml
 .idea/
 .vscode/
 .DS_Store
-/stickers.toml

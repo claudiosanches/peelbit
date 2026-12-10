@@ -1,0 +1,22 @@
+[package]
+name = "peelbit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Print-ready label PNGs for thermal label printers, at the printer's exact resolution"
+license = "MIT"
+readme = "README.md"
+keywords = ["label", "sticker", "thermal-printer", "pixel-art", "niimbot"]
+categories = ["command-line-utilities", "multimedia::images"]
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+png = "0.18.1"
+resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+ureq = "3.6.0"
+
+[lints.clippy]
+missing_docs_in_private_items = "warn"

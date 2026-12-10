@@ -1,6 +1,6 @@
-# Pixel icons for source = "pixel". "#" prints, anything else is blank.
+# Built-in pixel icons. "#" prints, anything else is blank.
 # Every pixel becomes the same whole number of printer dots, so keep the
-# widest/tallest icon in a set small: 9 px at 3 dots = 27 dots = 3.4 mm.
+# widest or tallest icon small: 9 px at 3 dots = 27 dots = 3.4 mm at 203 dpi.
 
 skip_previous = '''
 #....#
