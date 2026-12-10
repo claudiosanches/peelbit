@@ -43,14 +43,39 @@ IM = shutil.which("magick") or shutil.which("convert")
 
 
 def fail(msg):
+    """Exit with an error message.
+
+    Args:
+        msg (str): What went wrong.
+    """
     sys.exit(f"error: {msg}")
 
 
 def run(*cmd):
+    """Run a command and return its output.
+
+    Args:
+        *cmd (str): Program and arguments.
+
+    Returns:
+        str: Standard output.
+
+    Raises:
+        subprocess.CalledProcessError: The command exited with an error.
+    """
     return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
 
 
 def source_of(cfg):
+    """Resolve the configured icon source.
+
+    Args:
+        cfg (dict): Parsed config.
+
+    Returns:
+        tuple[str, Callable[[str], str] | None]: Cache folder name for the set,
+        and a function from icon name to download URL. None for pixel icons.
+    """
     source = cfg.get("source", "material-rounded")
     if source == "pixel":
         return "pixel", None
@@ -72,6 +97,19 @@ def source_of(cfg):
 
 
 def fetch(entry, set_key, url_for, base):
+    """Read an icon's SVG from a local file, the cache or the CDN.
+
+    Downloads are kept in base/cache/<set_key>/.
+
+    Args:
+        entry (str): Icon name, or a path ending in .svg relative to base.
+        set_key (str): Cache folder for the icon set.
+        url_for (Callable[[str], str]): Icon name to download URL.
+        base (Path): Folder holding the config.
+
+    Returns:
+        bytes: Raw SVG.
+    """
     if entry.endswith(".svg"):
         path = base / entry
         if not path.is_file():
@@ -92,6 +130,15 @@ def fetch(entry, set_key, url_for, base):
 
 
 def clean(el, tag=None):
+    """Copy an SVG element, keeping only plain shapes and geometry, in black.
+
+    Args:
+        el (Element): Element to copy.
+        tag (str | None): Tag for the copy. Defaults to the tag of el.
+
+    Returns:
+        Element | None: The copy, or None if el is not an allowed shape.
+    """
     tag = tag or el.tag.removeprefix(NS)
     if tag not in SHAPES:
         return None
@@ -108,6 +155,16 @@ def clean(el, tag=None):
 
 
 def parse(data, entry):
+    """Parse an icon SVG into its viewBox and a sanitized group.
+
+    Args:
+        data (bytes): Raw SVG.
+        entry (str): Icon name, for error messages.
+
+    Returns:
+        tuple[tuple[float, float, float, float], Element]: viewBox as
+        (x, y, width, height), and a <g> holding the icon's shapes.
+    """
     if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
         fail(f"{entry}: DOCTYPE/ENTITY not allowed")
     root = ET.fromstring(data)
@@ -128,6 +185,16 @@ def parse(data, entry):
 
 
 def pixel_icon(art, entry):
+    """Turn a text grid into an icon, one unit square per "#".
+
+    Args:
+        art (str): Rows of the grid. Blank lines are skipped.
+        entry (str): Icon name, for error messages.
+
+    Returns:
+        tuple[tuple[float, float, float, float], Element]: viewBox sized to
+        the grid, and a <g> of rects.
+    """
     rows = [r for r in art.splitlines() if r.strip()]
     if not rows:
         fail(f"{entry}: empty pixel icon")
@@ -139,6 +206,17 @@ def pixel_icon(art, entry):
 
 
 def svg_root(w, h, crisp):
+    """Create an <svg> canvas in pixel units.
+
+    Args:
+        w (int): Width in px.
+        h (int): Height in px.
+        crisp (bool): Turn off antialiasing, so every pixel is fully black or
+            transparent.
+
+    Returns:
+        Element: The root element.
+    """
     attrs = {"width": str(w), "height": str(h), "viewBox": f"0 0 {w} {h}"}
     if crisp:
         attrs["shape-rendering"] = "crispEdges"
@@ -146,6 +224,18 @@ def svg_root(w, h, crisp):
 
 
 def place(parent, g, crop, x, y, w, h):
+    """Add an icon to parent, cropped and scaled into a box.
+
+    Args:
+        parent (Element): Element to draw into.
+        g (Element): The icon's shapes.
+        crop (tuple[float, float, float, float]): Part of the icon to show, in
+            its viewBox units.
+        x (int): Left edge in px.
+        y (int): Top edge in px.
+        w (int): Width in px.
+        h (int): Height in px.
+    """
     el = ET.SubElement(parent, NS + "svg", {
         "x": str(x), "y": str(y), "width": str(w), "height": str(h),
         "viewBox": " ".join(f"{v:g}" for v in crop), "overflow": "visible",
@@ -154,11 +244,32 @@ def place(parent, g, crop, x, y, w, h):
 
 
 def rect(parent, x, y, w, h, **attrs):
+    """Add a <rect> to parent.
+
+    Args:
+        parent (Element): Element to draw into.
+        x (int): Left edge in px.
+        y (int): Top edge in px.
+        w (int): Width in px.
+        h (int): Height in px.
+        **attrs (str): Extra attributes, such as fill.
+
+    Returns:
+        Element: The new rect.
+    """
     return ET.SubElement(parent, NS + "rect", {"x": str(x), "y": str(y), "width": str(w), "height": str(h), **attrs})
 
 
 def draw(root, icon, box, invert, n):
-    """Center icon in box (x0, y0, x1, y1), or knock it out of a black block."""
+    """Center an icon in a cell, or knock it out of a black block filling it.
+
+    Args:
+        root (Element): Label canvas.
+        icon (dict): Icon with g, crop, w and h set.
+        box (tuple[int, int, int, int]): Cell as (x0, y0, x1, y1) in px.
+        invert (bool): Draw in reverse video.
+        n (int): Index for a unique mask id.
+    """
     x0, y0, x1, y1 = box
     ix, iy = round((x0 + x1 - icon["w"]) / 2), round((y0 + y1 - icon["h"]) / 2)
     if not invert:
@@ -175,13 +286,33 @@ def draw(root, icon, box, invert, n):
 
 
 def rasterize(root, w, h, png):
+    """Render an SVG tree to PNG with rsvg-convert.
+
+    The SVG source is written next to png.
+
+    Args:
+        root (Element): SVG root.
+        w (int): Width in px.
+        h (int): Height in px.
+        png (Path): Output file.
+    """
     src = png.with_suffix(".svg")
     ET.ElementTree(root).write(src)
     run("rsvg-convert", "-w", str(w), "-h", str(h), "-o", str(png), str(src))
 
 
 def ink_box(vb, g, tmp):
-    """Inked area as fractions of the viewBox."""
+    """Find the inked area of an icon.
+
+    Args:
+        vb (tuple[float, float, float, float]): The icon's viewBox.
+        g (Element): The icon's shapes.
+        tmp (str): Scratch folder.
+
+    Returns:
+        tuple[float, float, float, float] | None: (x, y, width, height) as
+        fractions of the viewBox, or None if nothing is drawn.
+    """
     k = 512 / max(vb[2], vb[3])
     pw, ph = max(1, round(vb[2] * k)), max(1, round(vb[3] * k))
     root = svg_root(pw, ph, False)
@@ -197,6 +328,16 @@ def ink_box(vb, g, tmp):
 
 
 def fit(icon, size):
+    """Scale an icon's crop so its longest side is size px.
+
+    Args:
+        icon (dict): Icon with vb and box set.
+        size (int): Longest side in px.
+
+    Returns:
+        tuple[tuple[float, float, float, float], int, int]: Crop in viewBox
+        units, then width and height in px.
+    """
     vx, vy, vw, vh = icon["vb"]
     fx, fy, fw, fh = icon["box"]
     cw, ch = fw * vw, fh * vh
@@ -205,12 +346,37 @@ def fit(icon, size):
 
 
 def write_png(root, w, h, out, dpi, tmp):
+    """Render an SVG tree to a transparent RGBA PNG tagged with the dpi.
+
+    Args:
+        root (Element): SVG root.
+        w (int): Width in px.
+        h (int): Height in px.
+        out (Path): Output file.
+        dpi (int): Resolution recorded in the PNG.
+        tmp (str): Scratch folder.
+    """
     raw = Path(tmp, "raw.png")
     rasterize(root, w, h, raw)
     run(IM, str(raw), "-units", "PixelsPerInch", "-density", str(dpi), f"PNG32:{out}")
 
 
 def guides(root, mode, W, H, margin, gap, cols, rows, cell_w, cell_h):
+    """Draw cut marks on the gaps between cells.
+
+    Args:
+        root (Element): Label canvas.
+        mode (str): none, ticks (marks in the margin) or lines (dotted,
+            through the gaps).
+        W (int): Label width in px.
+        H (int): Label height in px.
+        margin (int): Label margin in px.
+        gap (int): Space between cells in px.
+        cols (int): Cells per row.
+        rows (int): Cells per column.
+        cell_w (float): Cell width in px.
+        cell_h (float): Cell height in px.
+    """
     xs = [math.floor(margin + c * (cell_w + gap) - gap / 2) for c in range(1, cols)]
     ys = [math.floor(margin + r * (cell_h + gap) - gap / 2) for r in range(1, rows)]
 
@@ -233,6 +399,7 @@ def guides(root, mode, W, H, margin, gap, cols, rows, cell_w, cell_h):
 
 
 def main():
+    """Read the config, then write the labels, single icons and preview."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("config", nargs="?", default=Path(__file__).resolve().with_name("stickers.toml"))
     cfg_path = Path(ap.parse_args().config).resolve()
