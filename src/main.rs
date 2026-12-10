@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use clap::Parser;
 
 use crate::bitmap::Bitmap;
@@ -25,7 +25,7 @@ use crate::text::Font;
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
-    /// Config file. Defaults to peelbit.toml in the current directory.
+    /// Config file, TOML or Lua. Defaults to peelbit.toml or peelbit.lua in the current directory.
     config: Option<PathBuf>,
     /// Output folder. Overrides output.dir from the config.
     #[arg(short, long)]
@@ -139,17 +139,19 @@ fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
-/// Returns peelbit.toml in the current directory, if it exists.
+/// Returns peelbit.toml or peelbit.lua in the current directory, whichever exists.
 ///
 /// # Errors
 ///
-/// If there is no peelbit.toml here.
+/// If neither exists here.
 fn default_config() -> Result<PathBuf> {
-    let path = PathBuf::from("peelbit.toml");
-    if path.is_file() {
-        return Ok(path);
-    }
-    bail!("no config given and no peelbit.toml here, see --help")
+    ["peelbit.toml", "peelbit.lua"]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+        .ok_or_else(|| {
+            anyhow!("no config given and no peelbit.toml or peelbit.lua here, see --help")
+        })
 }
 
 /// Prints the label presets and the built-in pixel icons.

@@ -23,8 +23,9 @@ cargo install --path .
 ## Usage
 
 ```
-peelbit examples/keyboard.toml   # render a config
-peelbit                          # render peelbit.toml in the current directory
+peelbit examples/keyboard.toml   # render a TOML config
+peelbit examples/ports.lua       # render a Lua config
+peelbit                          # render peelbit.toml or peelbit.lua in the current directory
 peelbit --list                   # show the label presets and pixel icons
 ```
 
@@ -48,6 +49,25 @@ Start from [examples/keyboard.toml](examples/keyboard.toml) or [examples/cables.
 - `[output]`: `dir`, `threshold` and `preview_scale`
 
 The run prints the size of each cut piece.
+
+### Lua
+
+A `.lua` config is a script that returns a table with the same fields as a TOML config. Use it when the items follow a pattern, such as numbered tags. See [examples/ports.lua](examples/ports.lua):
+
+```lua
+local items = {}
+for port = 1, 8 do
+  items[#items + 1] = { text = "PORT " .. port }
+end
+
+return {
+  label = "niimbot-d110-40x12",
+  items = items,
+  grid = { columns = 4, rows = 2 },
+}
+```
+
+Lua 5.4 is built into peelbit, so nothing else needs to be installed.
 
 ## Presets
 

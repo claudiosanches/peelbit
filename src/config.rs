@@ -346,23 +346,56 @@ fn one() -> usize {
     1
 }
 
-/// Reads a config file.
+/// Reads a config file: a .lua script, or TOML for any other extension.
 ///
 /// # Arguments
 ///
-/// * `path` - The TOML file.
+/// * `path` - The config file.
 ///
 /// # Errors
 ///
-/// If the file cannot be read, does not match the schema, or lists no items.
+/// If the file cannot be read, the script fails, the result does not match the
+/// schema, or it lists no items.
 pub fn load(path: &Path) -> Result<Config> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let cfg: Config = toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+    let cfg: Config = if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lua"))
+    {
+        from_lua(&text, path)
+    } else {
+        toml::from_str(&text).map_err(Into::into)
+    }
+    .with_context(|| format!("in {}", path.display()))?;
     if cfg.items.is_empty() {
         bail!("{}: no items listed", path.display());
     }
     Ok(cfg)
+}
+
+/// Runs a Lua config and reads the table it returns.
+///
+/// # Arguments
+///
+/// * `source` - The script.
+/// * `path` - Its file, for error messages.
+///
+/// # Errors
+///
+/// If the script fails or does not return a table matching the schema.
+fn from_lua(source: &str, path: &Path) -> Result<Config> {
+    use mlua::{Lua, LuaSerdeExt, Value};
+    let lua = Lua::new();
+    let value: Value = lua
+        .load(source)
+        .set_name(format!("@{}", path.display()))
+        .eval()
+        .map_err(|e| anyhow!("{e}"))?;
+    if !value.is_table() {
+        bail!("the script must return a table");
+    }
+    lua.from_value(value).map_err(|e| anyhow!("{e}"))
 }
 
 #[cfg(test)]
@@ -407,11 +440,36 @@ mod tests {
     }
 
     #[test]
+    fn lua_matches_toml() {
+        let toml_cfg: Config = toml::from_str(
+            "label = 'niimbot-d110-30x12'\nitems = ['a', { text = 'B' }]\n[grid]\ncolumns = 2\n",
+        )
+        .unwrap();
+        let lua_cfg = from_lua(
+            "return { label = 'niimbot-d110-30x12', items = { 'a', { text = 'B' } }, grid = { columns = 2 } }",
+            Path::new("test.lua"),
+        )
+        .unwrap();
+        assert_eq!(lua_cfg.items, toml_cfg.items);
+        assert_eq!(lua_cfg.grid.columns, 2);
+        assert_eq!(
+            lua_cfg.label.resolve().unwrap(),
+            toml_cfg.label.resolve().unwrap()
+        );
+    }
+
+    #[test]
+    fn lua_must_return_a_table() {
+        assert!(from_lua("return 1", Path::new("test.lua")).is_err());
+        assert!(from_lua("error('boom')", Path::new("test.lua")).is_err());
+    }
+
+    #[test]
     fn example_configs_load() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_some_and(|e| e == "toml") {
+            if path.extension().is_some_and(|e| e == "toml" || e == "lua") {
                 load(&path).unwrap().label.resolve().unwrap();
             }
         }

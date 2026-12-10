@@ -2,6 +2,7 @@
 /out/
 # Personal configs, picked up by default from the current directory.
 /peelbit.toml
+/peelbit.lua
 .idea/
 .vscode/
 .DS_Store
