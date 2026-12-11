@@ -20,6 +20,7 @@ peelbit is a single Rust binary. It needs Rust 1.89 or newer. Lua 5.4 is compile
 | `make install`, `make uninstall` | Install the binary, man page and completions into `PREFIX`, `~/.local` by default |
 | `make install-cargo`, `make uninstall-cargo` | Install with `cargo install` into `~/.cargo/bin` |
 | `make install-skill` | Install the AI skill into `SKILL_DIR`, `~/.claude/skills/labels` by default |
+| `make release`, `make release VERSION=x.y.z` | Release the version in `Cargo.toml` or a new one. See [CI and releases](#ci-and-releases). |
 | `make clean` | Remove build output and `out/` |
 
 ## How a run works
@@ -88,17 +89,26 @@ Tests cover the layout rules, the encoders and the protocol framing. [tests/exam
 
 [ci.yml](../.github/workflows/ci.yml) runs `make lint`, the tests on Linux, macOS and Windows, and a check with Rust 1.89, the oldest supported, on every push to `main` and every pull request.
 
-Pushing a tag such as `v0.1.0` runs [release.yml](../.github/workflows/release.yml). It builds peelbit for Linux x86_64, macOS on Apple silicon and Windows x86_64, and attaches the archives to a GitHub release for the tag. Each archive holds the binary, the man page and completion scripts. Raise `version` in `Cargo.toml` to match before tagging.
+Every change a user would notice gets a line under `## [Unreleased]` in [CHANGELOG.md](../CHANGELOG.md), in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) groups: Added, Changed, Deprecated, Removed, Fixed and Security.
+
+To release, run `make release` for the version in `Cargo.toml`, or `make release VERSION=0.2.0` for a new one. It needs a clean tree and entries under Unreleased. It moves them under the version and today's date, sets the version in `Cargo.toml` and `Cargo.lock`, commits, and tags `v0.2.0`. Then push the commit and the tag:
+
+```
+git push origin HEAD v0.2.0
+```
+
+The tag runs [release.yml](../.github/workflows/release.yml). It stops unless the tag matches the version in `Cargo.toml` and the changelog has entries for it. It builds peelbit for Linux x86_64, macOS on Apple silicon and Windows x86_64, and publishes a GitHub release with the version's changelog entries as its notes. Each archive holds the binary, the man page, completion scripts and the changelog.
 
 ## Adding things
 
+- **Anything a user would notice:** add a line under Unreleased in [CHANGELOG.md](../CHANGELOG.md).
 - **A preset:** add a table to [assets/presets.toml](../assets/presets.toml), and a row to the presets tables in [config.md](config.md#label) and [assets/skill.md](../assets/skill.md).
 - **A pixel icon:** add a grid to [assets/pixel-icons.toml](../assets/pixel-icons.toml). Name it after the Material Symbols icon it stands for, so switching `icons.source` keeps configs working. Keep it at 9 pixels or less, which a test checks.
 - **A pixel font glyph:** see [Pixel icons and fonts](pixel-art.md#fonts).
 - **A newer icon package:** change the version in `PACKAGES` in `npm.rs`, and its `sha512` to the hex of the `dist.integrity` that `https://registry.npmjs.org/NAME/VERSION` lists. Render the examples to check nothing moved.
 - **A barcode type:** add it to `Symbology` in `config.rs`, with its name and the data it accepts, then to `encode` in `codes.rs`. Check it decodes, and add it to the table in [config.md](config.md#barcodes).
 - **A block field:** add it to `Spec`, give it a rule in `Block::validate`, use it in `block.rs`, and document it in the block fields tables of [config.md](config.md#block-fields) and [assets/skill.md](../assets/skill.md).
-- **A printer:** the protocol is documented by the [NiimBlue project](https://printers.niim.blue/interfacing/proto/). Models differ in their print sequence and image packets, which live in `Printer::print` and `send_row`.
+- **A printer:** the protocol is documented by the [NiimBlue project](https://printers.niim.blue/interfacing/proto/). Models differ in their print sequence and image packets, which live in `Printer::job` and `send_row`.
 
 ## The Niimbot protocol
 

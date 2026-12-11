@@ -8,7 +8,27 @@ permissions:
   contents: read
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the version and changelog
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cargo_version="$(make -s version)"
+          if [ "$cargo_version" != "$version" ]; then
+            echo "::error::Cargo.toml has version $cargo_version and the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if [ -z "$(scripts/changelog.sh "$version")" ]; then
+            echo "::error::CHANGELOG.md has no entries under [$version]"
+            exit 1
+          fi
+
   build:
+    needs: check
     strategy:
       matrix:
         include:
@@ -32,7 +52,7 @@ jobs:
         run: |
           name="peelbit-${GITHUB_REF_NAME}-${TARGET}"
           mkdir -p "$name/completions"
-          cp README.md LICENSE "$name/"
+          cp README.md LICENSE CHANGELOG.md "$name/"
           exe=target/release/peelbit
           if [ "$RUNNER_OS" = Windows ]; then exe=target/release/peelbit.exe; fi
           cp "$exe" "$name/"
@@ -60,10 +80,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          scripts/changelog.sh "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

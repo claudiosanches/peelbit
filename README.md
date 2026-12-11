@@ -64,7 +64,8 @@ Print `out/label-1.png` from the printer's app at the label's exact size, or use
 | [Printing](docs/printing.md) | From the printer's app, or straight from the terminal |
 | [Pixel icons and fonts](docs/pixel-art.md) | Drawing your own icons, glyphs and accents |
 | [AI assistants](docs/ai.md) | Letting an assistant write, check and print labels |
-| [Development](docs/development.md) | How the code is laid out, checking changes, the printer protocol |
+| [Development](docs/development.md) | How the code is laid out, checking changes, releases, the printer protocol |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 
 ## Licenses
 

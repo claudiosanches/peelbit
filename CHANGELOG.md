@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to peelbit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Label PNGs at the printer's exact resolution from TOML or Lua configs, with a preview and each item in its own file.
+- Label presets for Niimbot rolls, including 14 mm and transparent rolls on the D110. `--list` shows them.
+- Items made of icons, text, PNG images, QR codes, Data Matrix codes, barcodes, tables, borders and lines, in rows and columns, with reverse video.
+- Material Symbols and Phosphor icons, downloaded once from npm and checked against pinned SHA-512 checksums. Unknown icon names get suggestions.
+- Built-in pixel icons and a pixel font with accents, and outline fonts from the system or a file.
+- A grid of items per label, with cut marks and copies.
+- Lua configs that run without access to the system, and `--data` to pass them rows from a CSV, TSV or JSON file.
+- `--json` for the summary, warnings and errors.
+- Printing on Niimbot printers over Bluetooth on Linux and serial ports on Linux, macOS and Windows, with `--print`, `--density` and `--labels`. The roll's RFID tag is checked before printing. This has not been tested on a printer yet.
+- `--printer-info` for the printer's model, battery and loaded roll, and `--scan` to find printers on Linux.
+- `--completions` and `--man`, installed by `make install`.
+- `--skill` and `make install-skill` for a self-contained AI assistant skill.
+- Release archives for Linux, macOS and Windows.

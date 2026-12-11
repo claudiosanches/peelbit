@@ -2,7 +2,7 @@
 
 .PHONY: help all build build-release check fmt fmt-check clippy lint test audit ci \
         run list examples demo install uninstall install-skill install-cargo uninstall-cargo \
-        version clean
+        version release clean
 
 CARGO   ?= cargo
 PREFIX  ?= $(HOME)/.local
@@ -123,6 +123,9 @@ uninstall-cargo: ## Remove the cargo-installed peelbit
 
 version: ## Print the package version
 	@echo $(VERSION)
+
+release: ## Release VERSION (default: Cargo.toml's): date the changelog, set the version, commit and tag
+	scripts/release.sh $(VERSION)
 
 clean: ## Remove build artifacts and rendered labels
 	$(CARGO) clean
