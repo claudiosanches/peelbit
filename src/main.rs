@@ -99,6 +99,8 @@ struct LabelSummary {
     height_dots: u32,
     /// Printer resolution.
     dpi: f64,
+    /// Kind of label roll.
+    paper: config::Paper,
 }
 
 /// Cell size and grid.
@@ -236,10 +238,13 @@ fn run(cli: Cli) -> Result<Summary> {
     let label = cfg.label.resolve()?;
     let layout = Layout::new(&label, &cfg.grid)?;
     let mut warnings = Vec::new();
-    if let Some(head) = label.print_width_mm
-        && label.width_mm.min(label.height_mm) > head
-    {
-        warnings.push(format!("the label is wider than the {head} mm print head"));
+    if let Some(head) = label.print_width_mm {
+        let short = label.dots(label.width_mm.min(label.height_mm));
+        if short.saturating_sub(2 * label.dots(label.margin_mm)) > label.dots(head) {
+            warnings.push(format!(
+                "the label is wider than the {head} mm print head inside its margins"
+            ));
+        }
     }
 
     let mut unique: Vec<&Block> = Vec::new();
@@ -291,6 +296,7 @@ fn run(cli: Cli) -> Result<Summary> {
             width_dots: layout.width,
             height_dots: layout.height,
             dpi: label.dpi,
+            paper: label.paper,
         },
         cell: CellSummary {
             width_mm: hundredths(label.mm(layout.cell_w)),
@@ -371,6 +377,14 @@ fn print_labels(
             if density > model.max_density {
                 bail!("the {name} takes density 1 to {}", model.max_density);
             }
+            if !model.paper.contains(&label.paper) {
+                let names: Vec<&str> = model.paper.iter().map(|p| p.name()).collect();
+                bail!(
+                    "the {name} takes paper {}, and the label sets {}",
+                    names.join(", "),
+                    label.paper.name()
+                );
+            }
             if (label.dpi - model.dpi as f64).abs() > 1.0 {
                 bail!(
                     "the {name} prints at {} dpi and the label is drawn at {}: set label.dpi",
@@ -394,7 +408,7 @@ fn print_labels(
         .iter()
         .map(|bm| niimbot::to_head(bm, head, feed))
         .collect::<Result<Vec<_>>>()?;
-    printer.print(task, &pages, density, |n| {
+    printer.print(task, label.paper, &pages, density, |n| {
         if !quiet {
             eprintln!("printing label {n} of {}", pages.len());
         }
@@ -488,6 +502,7 @@ fn list(json: bool) -> Result<()> {
                     "dpi": p.dpi,
                     "margin_mm": p.margin_mm,
                     "print_width_mm": p.print_width_mm,
+                    "paper": p.paper.unwrap_or_default(),
                 });
                 (name.clone(), value)
             })
@@ -499,10 +514,11 @@ fn list(json: bool) -> Result<()> {
     println!("Label presets:");
     for (name, p) in &presets {
         println!(
-            "  {name:<24} {} x {} mm, {} dpi",
+            "  {name:<32} {} x {} mm, {} dpi, {}",
             p.width_mm.unwrap_or(0.0),
             p.height_mm.unwrap_or(0.0),
-            p.dpi.unwrap_or(0.0)
+            p.dpi.unwrap_or(0.0),
+            p.paper.unwrap_or_default().name()
         );
     }
     println!("Pixel icons:\n  {}", names.join(", "));

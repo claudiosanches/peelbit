@@ -34,8 +34,8 @@ peelbit renders labels from a TOML or Lua config into 1-bit PNGs at the printer'
 1. Read docs/config.md before writing a config. It is the whole schema. Run
    `peelbit --list --json` for the presets and pixel icon names.
 2. Write the config to a new folder under ~/labels, named after the job. Use TOML,
-   or Lua when items follow a pattern. Use the niimbot-d110-40x12 or
-   niimbot-d110-30x12 preset unless the user asks for another size.
+   or Lua when items follow a pattern. Use the preset for the roll that is
+   loaded, from `peelbit --list`, and ask the user if it is not clear.
 3. From that folder, run `peelbit CONFIG --json -o out`.
 4. If `ok` is false, `error` names the field: fix it and run again. If an item has
    `fits: false` or `warnings` is not empty, change the config and run again.

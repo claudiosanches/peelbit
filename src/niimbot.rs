@@ -6,14 +6,13 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, anyhow, bail};
 
 use crate::bitmap::Bitmap;
+use crate::config::Paper;
 use crate::link::Link;
 
 /// How long a request waits for its response.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long a page may take to print.
 const PAGE_TIMEOUT: Duration = Duration::from_secs(60);
-/// Label type for labels separated by gaps.
-const GAP_LABELS: u8 = 1;
 /// Command the printer sends when it rejects a request.
 const ERROR: u8 = 0xdb;
 /// Command the printer sends for a request it does not know.
@@ -56,31 +55,52 @@ pub struct Model {
     pub max_density: u8,
     /// Density it uses by default.
     pub density: u8,
+    /// Kinds of label roll it takes.
+    pub paper: &'static [Paper],
 }
 
 /// Known models. Those without a task print in ways peelbit does not support yet.
 #[rustfmt::skip]
 pub const MODELS: &[Model] = &[
-    Model { name: "D110", ids: &[2304, 2305], task: Some(Task::D110), feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
-    Model { name: "B21S", ids: &[777], task: Some(Task::D110), feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
-    Model { name: "B21S C2B", ids: &[776], task: Some(Task::D110), feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
-    Model { name: "B1", ids: &[4096], task: Some(Task::B1), feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
-    Model { name: "B21 C2B", ids: &[771, 775], task: Some(Task::B1), feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
-    Model { name: "M2-H", ids: &[4608], task: Some(Task::B1), feed: Feed::Top, dpi: 300, max_density: 5, density: 3 },
-    Model { name: "N1", ids: &[3586], task: Some(Task::B1), feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
-    Model { name: "D101", ids: &[2560], task: Some(Task::B1), feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
-    Model { name: "D11", ids: &[512], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
-    Model { name: "D11S", ids: &[514], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
-    Model { name: "D11-H", ids: &[528], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3 },
-    Model { name: "D110-M", ids: &[2320], task: None, feed: Feed::Left, dpi: 203, max_density: 5, density: 3 },
-    Model { name: "B21", ids: &[768], task: None, feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
-    Model { name: "B21 L2B", ids: &[769], task: None, feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
-    Model { name: "B21 Pro", ids: &[785], task: None, feed: Feed::Top, dpi: 300, max_density: 5, density: 3 },
-    Model { name: "B1 Pro", ids: &[4097], task: None, feed: Feed::Top, dpi: 300, max_density: 5, density: 3 },
-    Model { name: "C1", ids: &[5120], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3 },
-    Model { name: "EP1C", ids: &[5121], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3 },
-    Model { name: "H1S", ids: &[4352], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
+    Model { name: "D110", ids: &[2304, 2305], task: Some(Task::D110), feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::Transparent] },
+    Model { name: "B21S", ids: &[777], task: Some(Task::D110), feed: Feed::Top, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Continuous, P::Transparent] },
+    Model { name: "B21S C2B", ids: &[776], task: Some(Task::D110), feed: Feed::Top, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Transparent] },
+    Model { name: "B1", ids: &[4096], task: Some(Task::B1), feed: Feed::Top, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Transparent] },
+    Model { name: "B21 C2B", ids: &[771, 775], task: Some(Task::B1), feed: Feed::Top, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Continuous, P::Transparent, P::Black] },
+    Model { name: "M2-H", ids: &[4608], task: Some(Task::B1), feed: Feed::Top, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Transparent, P::Black, P::BlackMarkGap] },
+    Model { name: "N1", ids: &[3586], task: Some(Task::B1), feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::HeatShrinkTube, P::Transparent, P::BlackMarkGap, P::Continuous] },
+    Model { name: "D101", ids: &[2560], task: Some(Task::B1), feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::Transparent] },
+    Model { name: "D11", ids: &[512], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::Transparent] },
+    Model { name: "D11S", ids: &[514], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::Transparent] },
+    Model { name: "D11-H", ids: &[528], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Transparent] },
+    Model { name: "D110-M", ids: &[2320], task: None, feed: Feed::Left, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Transparent] },
+    Model { name: "B21", ids: &[768], task: None, feed: Feed::Top, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Continuous, P::Transparent] },
+    Model { name: "B21 L2B", ids: &[769], task: None, feed: Feed::Top, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Transparent] },
+    Model { name: "B21 Pro", ids: &[785], task: None, feed: Feed::Top, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Continuous, P::Transparent] },
+    Model { name: "B1 Pro", ids: &[4097], task: None, feed: Feed::Top, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Transparent] },
+    Model { name: "C1", ids: &[5120], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3, paper: &[P::Continuous] },
+    Model { name: "EP1C", ids: &[5121], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3, paper: &[P::Continuous] },
+    Model { name: "H1S", ids: &[4352], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::Continuous, P::Transparent] },
 ];
+
+// Short name for the paper kinds in MODELS.
+use Paper as P;
+
+/// The printer's code for a kind of label roll.
+///
+/// # Arguments
+///
+/// * `paper` - The kind of roll.
+fn label_type(paper: Paper) -> u8 {
+    match paper {
+        Paper::Gaps => 1,
+        Paper::Black => 2,
+        Paper::Continuous => 3,
+        Paper::Transparent => 5,
+        Paper::BlackMarkGap => 10,
+        Paper::HeatShrinkTube => 11,
+    }
+}
 
 /// Finds a model by the number the printer reports.
 ///
@@ -331,6 +351,7 @@ impl Printer {
     /// # Arguments
     ///
     /// * `task` - How this printer runs a job.
+    /// * `paper` - The kind of label roll loaded.
     /// * `pages` - Pages already turned to the print head: one row per bitmap row.
     /// * `density` - Darkness, within the model's range.
     /// * `progress` - Called with the page number before each page is sent.
@@ -341,6 +362,7 @@ impl Printer {
     pub fn print(
         &mut self,
         task: Task,
+        paper: Paper,
         pages: &[Bitmap],
         density: u8,
         mut progress: impl FnMut(usize),
@@ -348,7 +370,7 @@ impl Printer {
         let total =
             u16::try_from(pages.len()).map_err(|_| anyhow!("too many labels for one job"))?;
         self.step("the density", 0x21, &[density], 0x31)?;
-        self.step("the label type", 0x23, &[GAP_LABELS], 0x33)?;
+        self.step("the label type", 0x23, &[label_type(paper)], 0x33)?;
         match task {
             Task::D110 => self.step("to start", 0x01, &[1], 0x02)?,
             Task::B1 => {
@@ -479,9 +501,11 @@ fn rows_of(page: &Bitmap) -> impl Iterator<Item = (u16, Vec<u8>)> + '_ {
 
 /// Turns a label so its rows run across the print head, and centers it there.
 ///
-/// On a `Left` printer a label wider than the head is turned a quarter clockwise,
-/// so its left edge prints first. A `Top` printer prints labels as drawn. Pages are
-/// a whole number of bytes wide.
+/// On a `Left` printer a label wider than it is tall is turned a quarter
+/// clockwise, so its left edge prints first and its short side runs across the
+/// head. A `Top` printer prints labels as drawn. A label wider than the head, such
+/// as a 14 mm label on a 12 mm head, prints its middle, and its edges must be
+/// blank. Pages are a whole number of bytes wide.
 ///
 /// # Arguments
 ///
@@ -491,29 +515,39 @@ fn rows_of(page: &Bitmap) -> impl Iterator<Item = (u16, Vec<u8>)> + '_ {
 ///
 /// # Errors
 ///
-/// If the label does not fit the head.
+/// If the label has ink where the head cannot print.
 pub fn to_head(label: &Bitmap, head: u32, feed: Feed) -> Result<Bitmap> {
-    let turn = feed == Feed::Left && label.width > head;
-    let across = if turn { label.height } else { label.width };
-    if across > head {
+    let turn = feed == Feed::Left && label.width > label.height;
+    let (across, rows) = match turn {
+        true => (label.height, label.width),
+        false => (label.width, label.height),
+    };
+    // The dot `a` dots across the head on printed row `r`.
+    let dot = |a: u32, r: u32| match turn {
+        true => label.get(r, label.height - 1 - a),
+        false => label.get(a, r),
+    };
+    let used = across.min(head);
+    let skip = (across - used) / 2;
+    let outside = (0..rows).any(|r| {
+        (0..skip)
+            .chain(skip + used..across)
+            .any(|a| dot(a, r) >= 128)
+    });
+    if outside {
         bail!(
-            "the label is {} x {} dots and the print head is {head}",
+            "the label is {} x {} dots and the print head prints the middle {head} \
+             across it: keep the edges blank with a larger margin_mm",
             label.width,
             label.height
         );
     }
-    let rows = if turn { label.width } else { label.height };
     let width = head.next_multiple_of(8);
-    let pad = (width - across) / 2;
+    let pad = (width - used) / 2;
     let mut page = Bitmap::new(width, rows);
-    for y in 0..rows {
-        for x in 0..across {
-            let v = if turn {
-                label.get(y, label.height - 1 - x)
-            } else {
-                label.get(x, y)
-            };
-            page.data[(y * width + pad + x) as usize] = v;
+    for r in 0..rows {
+        for a in 0..used {
+            page.data[(r * width + pad + a) as usize] = dot(skip + a, r);
         }
     }
     Ok(page)
@@ -580,7 +614,23 @@ mod tests {
         // The left column prints first, read from the bottom up, centered.
         assert_eq!(page.get(3, 0), 0);
         assert_eq!(page.get(4, 0), 255);
-        assert!(to_head(&Bitmap::new(16, 16), 4, Feed::Left).is_err());
+        let mut full = Bitmap::new(16, 16);
+        full.fill_rect(0, 0, 16, 16, 255);
+        assert!(to_head(&full, 4, Feed::Left).is_err());
+    }
+
+    #[test]
+    fn labels_wider_than_the_head_print_their_middle() {
+        // A 10 x 6 label on a 4 dot head: the middle 4 of its 6 rows print.
+        let mut label = Bitmap::new(10, 6);
+        label.fill_rect(0, 1, 1, 1, 255);
+        let page = to_head(&label, 4, Feed::Left).unwrap();
+        assert_eq!((page.width, page.height), (8, 10));
+        // Row 1 is the last of the middle four across the head, centered at 2.
+        assert_eq!(page.get(5, 0), 255);
+        assert_eq!(page.data.iter().filter(|&&v| v >= 128).count(), 1);
+        label.fill_rect(0, 0, 1, 1, 255);
+        assert!(to_head(&label, 4, Feed::Left).is_err());
     }
 
     #[test]
@@ -682,7 +732,7 @@ mod tests {
         let mut page = Bitmap::new(8, 2);
         page.fill_rect(0, 0, 1, 1, 255);
         printer
-            .print(task, &[page.clone(), page], 2, |_| {})
+            .print(task, Paper::Transparent, &[page.clone(), page], 2, |_| {})
             .unwrap();
         log.take()
     }
@@ -696,6 +746,7 @@ mod tests {
         want.push(0xf3);
         let sent = job(Task::D110);
         assert_eq!(sent.iter().map(|p| p.cmd).collect::<Vec<_>>(), want);
+        assert_eq!(sent[3].data, [5]);
         assert_eq!(sent[4].data, [1]);
         assert_eq!(sent[7].data, [0, 2, 0, 8]);
     }

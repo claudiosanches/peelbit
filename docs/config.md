@@ -40,14 +40,20 @@ A preset name, or a table:
 | `width_mm` | number | from preset | Label width |
 | `height_mm` | number | from preset | Label height |
 | `margin_mm` | number | from preset, else `0` | Blank border on every side |
-| `print_width_mm` | number | from preset | Print head width. peelbit warns about labels wider than it, and `--print` lays labels across it. |
+| `print_width_mm` | number | from preset | Print head width. peelbit warns when the label's short side, inside the margins, is wider than it. `--print` lays labels across it. |
+| `paper` | string | from preset, else `gaps` | Kind of roll: `gaps`, `transparent`, `black`, `black-mark-gap`, `continuous` or `heat-shrink-tube`. `--print` tells the printer, which uses it to find where each label starts. The D110 takes `gaps` and `transparent`. |
 
 `peelbit --list` shows the presets. They are defined in [assets/presets.toml](../assets/presets.toml):
 
 | Preset | Size | dpi |
 | --- | --- | --- |
+| `niimbot-d110-28x14` | 28 x 14 mm, 224 x 112 dots, rounded corners | 203 |
 | `niimbot-d110-30x12` | 30 x 12 mm, 240 x 96 dots | 203 |
+| `niimbot-d110-30x14` | 30 x 14 mm, 240 x 112 dots | 203 |
+| `niimbot-d110-30x14-transparent` | 30 x 14 mm, 240 x 112 dots, `paper = "transparent"` | 203 |
 | `niimbot-d110-40x12` | 40 x 12 mm, 320 x 96 dots | 203 |
+
+A 14 mm label is wider than the D110's 12 mm head, which prints its middle 12 mm. The 14 mm presets set `margin_mm = 1`, so nothing is drawn in the 1 mm along each long edge, and cut guides stop there too. The same margin clears rounded corners up to about 3 mm radius. With a smaller margin, the label is drawn where the head cannot print: peelbit warns, and `--print` refuses a label with ink there.
 
 ## items
 
@@ -193,7 +199,7 @@ A barcode needs about 10 blank modules on each side, which `quiet` keeps. A Code
 | `columns` | integer | `1` | Cells per row |
 | `rows` | integer | `1` | Cells per column |
 | `gap_mm` | number | `0.5` | Space between cells |
-| `guides` | `none`, `ticks`, `lines` | `ticks` | Cut marks: short ticks in the margin, or dotted lines through the gaps |
+| `guides` | `none`, `ticks`, `lines` | `ticks` | Cut marks: short ticks in the margin, or dotted lines through the gaps. They stop where the print head does not reach, so on a 14 mm label the ticks along the long edges are left out: use `lines`. |
 | `invert` | bool | `false` | Reverse video for every cell |
 
 The run prints the cell size, which is the size of each piece once cut.

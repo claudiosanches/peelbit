@@ -104,7 +104,7 @@ Before a job, peelbit reads the model with `40 08` and looks it up in `MODELS`, 
 | Step | Request | Data | Reply |
 | --- | --- | --- | --- |
 | Density | `21` | density | `31` |
-| Label type | `23` | `01`, labels with gaps | `33` |
+| Label type | `23` | the roll, from `paper`: `01` gaps, `05` transparent, and [others](https://printers.niim.blue/other/label-types/) | `33` |
 | Start the job | `01` | `01` | `02` |
 | Per page: clear | `20` | `01` | `30` |
 | Start the page | `03` | `01` | `04` |

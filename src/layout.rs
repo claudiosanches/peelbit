@@ -24,6 +24,9 @@ pub struct Layout {
     pub cell_w: f64,
     /// Cell height, before rounding to dots.
     pub cell_h: f64,
+    /// The part the print head reaches, as a cell. All of the label unless its
+    /// short side is wider than the head, which then prints the middle.
+    pub printable: Cell,
 }
 
 /// A cell as (x0, y0, x1, y1) in dots, end exclusive.
@@ -53,6 +56,16 @@ impl Layout {
         if cell_w <= 0.0 || cell_h <= 0.0 {
             bail!("the grid does not fit the label");
         }
+        let mut printable = (0, 0, width as i64, height as i64);
+        if let Some(head) = label.print_width_mm.map(|mm| label.dots(mm))
+            && width.min(height) > head
+        {
+            let skip = ((width.min(height) - head) / 2) as i64;
+            match width > height {
+                true => (printable.1, printable.3) = (skip, skip + head as i64),
+                false => (printable.0, printable.2) = (skip, skip + head as i64),
+            }
+        }
         Ok(Layout {
             width,
             height,
@@ -62,6 +75,7 @@ impl Layout {
             rows: grid.rows,
             cell_w,
             cell_h,
+            printable,
         })
     }
 
@@ -107,7 +121,8 @@ impl Layout {
         }
     }
 
-    /// Draws cut marks centered in the gaps between cells.
+    /// Draws cut marks centered in the gaps between cells, within the part the
+    /// print head reaches.
     ///
     /// # Arguments
     ///
@@ -121,27 +136,35 @@ impl Layout {
         let xs: Vec<i64> = (1..self.columns).map(|c| at(c, self.cell_w)).collect();
         let ys: Vec<i64> = (1..self.rows).map(|r| at(r, self.cell_h)).collect();
         let (w, h, m) = (self.width as i64, self.height as i64, self.margin as i64);
+        let (px0, py0, px1, py1) = self.printable;
+        let mut mark = |x: i64, y: i64, mw: i64, mh: i64| {
+            let (x0, y0) = (x.max(px0), y.max(py0));
+            let (x1, y1) = ((x + mw).min(px1), (y + mh).min(py1));
+            if x1 > x0 && y1 > y0 {
+                target.fill_rect(x0, y0, x1 - x0, y1 - y0, 255);
+            }
+        };
         match mode {
             Guides::None => {}
             Guides::Ticks => {
                 for &x in &xs {
-                    target.fill_rect(x, 0, 1, m, 255);
-                    target.fill_rect(x, h - m, 1, m, 255);
+                    mark(x, 0, 1, m);
+                    mark(x, h - m, 1, m);
                 }
                 for &y in &ys {
-                    target.fill_rect(0, y, m, 1, 255);
-                    target.fill_rect(w - m, y, m, 1, 255);
+                    mark(0, y, m, 1);
+                    mark(w - m, y, m, 1);
                 }
             }
             Guides::Lines => {
                 for &x in &xs {
                     for y in (0..h).step_by(2) {
-                        target.fill_rect(x, y, 1, 1, 255);
+                        mark(x, y, 1, 1);
                     }
                 }
                 for &y in &ys {
                     for x in (0..w).step_by(2) {
-                        target.fill_rect(x, y, 1, 1, 255);
+                        mark(x, y, 1, 1);
                     }
                 }
             }
@@ -164,6 +187,26 @@ mod tests {
             ..GridOptions::default()
         };
         Layout::new(&label, &grid).unwrap()
+    }
+
+    #[test]
+    fn guides_stay_where_the_head_prints() {
+        let label = LabelSpec::Preset("niimbot-d110-30x14".into())
+            .resolve()
+            .unwrap();
+        let grid = GridOptions {
+            columns: 2,
+            ..GridOptions::default()
+        };
+        let l = Layout::new(&label, &grid).unwrap();
+        assert_eq!((l.height, l.printable), (112, (0, 8, 240, 104)));
+        let mut bm = Bitmap::new(l.width, l.height);
+        l.guides(&mut bm, Guides::Lines);
+        let inked = |y: u32| (0..bm.width).any(|x| bm.get(x, y) == 255);
+        assert!(!inked(7) && inked(8) && inked(102) && !inked(104));
+        let mut bm = Bitmap::new(l.width, l.height);
+        l.guides(&mut bm, Guides::Ticks);
+        assert!(bm.data.iter().all(|&v| v == 0));
     }
 
     #[test]

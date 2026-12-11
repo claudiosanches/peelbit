@@ -2,10 +2,11 @@
 # `preset = "<name>"` inside its [label] table to override some fields.
 #
 # dpi: printer resolution.
-# print_width_mm: width of the print head. Labels wider than it get a warning,
-# and --print lays labels across it.
+# print_width_mm: width of the print head. A label whose short side, inside the
+# margins, is wider than it gets a warning. --print lays labels across it.
 # width_mm, height_mm: label size, in the orientation you design it.
 # margin_mm: blank border kept on every side.
+# paper: kind of roll, "gaps" unless set.
 
 # Niimbot D110: 203 dpi, 12 mm print head (about 96 dots).
 [niimbot-d110-30x12]
@@ -21,3 +22,28 @@ print_width_mm = 12
 width_mm = 40
 height_mm = 12
 margin_mm = 0.5
+
+# 14 mm rolls: the head prints the middle 12 mm, so the margin keeps 1 mm blank
+# along each long edge.
+[niimbot-d110-30x14]
+dpi = 203
+print_width_mm = 12
+width_mm = 30
+height_mm = 14
+margin_mm = 1
+
+[niimbot-d110-30x14-transparent]
+dpi = 203
+print_width_mm = 12
+width_mm = 30
+height_mm = 14
+margin_mm = 1
+paper = "transparent"
+
+# Rounded corners: the 1 mm margin also clears corners up to about 3 mm radius.
+[niimbot-d110-28x14]
+dpi = 203
+print_width_mm = 12
+width_mm = 28
+height_mm = 14
+margin_mm = 1

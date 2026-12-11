@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The label presets that ship with peelbit.
 pub const PRESETS: &str = include_str!("../assets/presets.toml");
@@ -47,6 +47,39 @@ pub enum LabelSpec {
     Table(LabelTable),
 }
 
+/// The kind of label roll, which tells the printer how to find where each label starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Paper {
+    /// Labels separated by gaps.
+    #[default]
+    Gaps,
+    /// Clear labels separated by gaps.
+    Transparent,
+    /// NiimBlue's type 2, "Black", whose meaning it does not know.
+    Black,
+    /// Labels separated by gaps, with black marks as well.
+    BlackMarkGap,
+    /// A continuous roll, cut by hand.
+    Continuous,
+    /// Heat shrink tube.
+    HeatShrinkTube,
+}
+
+impl Paper {
+    /// The name used in configs, as in `paper = "transparent"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Paper::Gaps => "gaps",
+            Paper::Transparent => "transparent",
+            Paper::Black => "black",
+            Paper::BlackMarkGap => "black-mark-gap",
+            Paper::Continuous => "continuous",
+            Paper::HeatShrinkTube => "heat-shrink-tube",
+        }
+    }
+}
+
 /// Label fields as written in a config or preset. Unset fields come from the preset.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,7 +88,7 @@ pub struct LabelTable {
     pub preset: Option<String>,
     /// Printer resolution.
     pub dpi: Option<f64>,
-    /// Print head width, used only to warn about labels wider than it.
+    /// Print head width, to warn about labels that print wider than it, and for --print.
     pub print_width_mm: Option<f64>,
     /// Label width.
     pub width_mm: Option<f64>,
@@ -63,6 +96,8 @@ pub struct LabelTable {
     pub height_mm: Option<f64>,
     /// Blank border kept on every side.
     pub margin_mm: Option<f64>,
+    /// Kind of label roll.
+    pub paper: Option<Paper>,
 }
 
 /// A label with every field resolved.
@@ -78,6 +113,8 @@ pub struct Label {
     pub height_mm: f64,
     /// Blank border kept on every side.
     pub margin_mm: f64,
+    /// Kind of label roll.
+    pub paper: Paper,
 }
 
 impl Label {
@@ -130,6 +167,7 @@ impl LabelSpec {
             width_mm: pick(table.width_mm, base.width_mm, "width_mm")?,
             height_mm: pick(table.height_mm, base.height_mm, "height_mm")?,
             margin_mm: table.margin_mm.or(base.margin_mm).unwrap_or(0.0),
+            paper: table.paper.or(base.paper).unwrap_or_default(),
         })
     }
 }

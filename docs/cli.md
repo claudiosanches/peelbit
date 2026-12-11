@@ -74,7 +74,7 @@ Warnings go to stderr, before the summary, each starting with `warning:`.
 ```json
 {
   "ok": true,
-  "label": { "width_mm": 40.0, "height_mm": 12.0, "width_dots": 320, "height_dots": 96, "dpi": 203.0 },
+  "label": { "width_mm": 40.0, "height_mm": 12.0, "width_dots": 320, "height_dots": 96, "dpi": 203.0, "paper": "gaps" },
   "cell": { "width_mm": 19.27, "height_mm": 5.26, "columns": 2, "rows": 2 },
   "icon_dots": 2,
   "text_dots": 2,
@@ -91,7 +91,7 @@ Warnings go to stderr, before the summary, each starting with `warning:`.
 | Field | |
 | --- | --- |
 | `ok` | `true`. Errors print `{"ok": false, "error": "..."}` instead. |
-| `label` | Label size in millimeters and dots, and the printer's dpi |
+| `label` | Label size in millimeters and dots, the printer's dpi, and the kind of roll |
 | `cell` | Cell size in millimeters, and the grid's columns and rows |
 | `icon_dots` | Dots per pixel of the pixel icons, or `null` |
 | `text_dots` | Dots per pixel of the pixel font, or `null` |
@@ -108,7 +108,7 @@ Paths are absolute. A run is good to print when `ok` is true, every item `fits`,
 ```json
 {
   "presets": {
-    "niimbot-d110-30x12": { "width_mm": 30.0, "height_mm": 12.0, "dpi": 203.0, "margin_mm": 0.5, "print_width_mm": 12.0 }
+    "niimbot-d110-30x12": { "width_mm": 30.0, "height_mm": 12.0, "dpi": 203.0, "margin_mm": 0.5, "print_width_mm": 12.0, "paper": "gaps" }
   },
   "pixel_icons": ["fast_forward", "fast_rewind", "mic", "mic_off", "..."]
 }
@@ -132,7 +132,7 @@ A warning does not stop the run. The labels are written, but may not come out as
 
 | Warning | What to do |
 | --- | --- |
-| `the label is wider than the N mm print head` | The label's short side is wider than the printer can print. Check the label size. |
+| `the label is wider than the N mm print head inside its margins` | Part of the label inside its margins is out of the head's reach. Raise `margin_mm`, as the 14 mm presets do, or check the label size. |
 | `some items are larger than the W x H mm cell` | Those items print clipped. Make them smaller, or use fewer cells. `fits` in the JSON output says which. |
 | `some content is larger than the space inside its border` | A border or inverted box is too small for what it holds. Make the content smaller or the padding thinner. |
 | `a QR code got 1 dot per module and may not scan: give it more room` | Shorten the data, lower `ecc`, or give the code more space. The same applies to Data Matrix codes and barcodes. |
