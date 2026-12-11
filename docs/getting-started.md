@@ -25,7 +25,7 @@ label = "niimbot-d110-40x12"
 items = [{ text = "HDMI 1" }]
 ```
 
-`label` picks a preset: the label size and the printer's resolution. `items` lists what to print. Run peelbit with no arguments, and it reads `peelbit.toml` from the current folder:
+`label` picks a preset: the label size, the printer's resolution and the kind of roll. Pick the one for the roll you have loaded from `peelbit --list`, such as `niimbot-d110-30x14-transparent` for clear 14 x 30 mm labels. `items` lists what to print. Run peelbit with no arguments, and it reads `peelbit.toml` from the current folder:
 
 ```
 $ peelbit

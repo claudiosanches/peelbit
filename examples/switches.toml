@@ -1,0 +1,25 @@
+# Light switch labels on a clear 14 x 30 mm roll: two per label, cut apart
+# along the dotted line. The D110's head prints the middle 12 mm of a 14 mm
+# label, so the 14 mm presets keep 1 mm blank along each long edge.
+# Run: peelbit examples/switches.toml
+
+# Sets paper = "transparent", which --print sends to the printer.
+label = "niimbot-d110-30x14-transparent"
+
+items = [
+  { icon = "lightbulb", text = "Ceiling" },
+  { icon = "mode_fan", text = "Fan" },
+]
+
+[grid]
+columns = 2
+# Ticks would sit in the margin, which the head does not reach on 14 mm labels.
+guides = "lines"
+
+[icons]
+# Material Symbols, downloaded on first use.
+source = "material-rounded"
+size_mm = 5
+
+[text]
+size_mm = 1.8

@@ -57,3 +57,11 @@ Shows: a rectangular Data Matrix code, a column inside a row, a table without li
 ![A warning tag](../demo/warning.png)
 
 Shows: `[[items]]` sections for blocks with many fields, a header spanning the frame, two text sizes.
+
+## Light switches
+
+[examples/switches.toml](../examples/switches.toml): two light switch labels on a clear 14 x 30 mm roll, cut apart along the dotted line.
+
+![Light switch labels](../demo/switches.png)
+
+Shows: a transparent 14 mm preset, Material Symbols icons with a caption below, cut lines that stop 1 mm from the long edges.
