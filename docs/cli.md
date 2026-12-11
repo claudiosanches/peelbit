@@ -13,7 +13,7 @@ peelbit [OPTIONS] [CONFIG]
 | `--json` | Print the summary, warnings and errors as JSON on stdout |
 | `--print` | Send the labels to the printer after writing them. See [Printing](printing.md). |
 | `--printer DEVICE` | The printer: a Bluetooth address such as `AA:BB:CC:DD:EE:FF`, or a serial device such as `/dev/ttyACM0`. Defaults to `$PEELBIT_PRINTER`. |
-| `--density N` | Print darkness, 1 to 5, default 2. The D110 takes 1 to 3. |
+| `--density N` | Print darkness, 1 to 5. Defaults to the printer's own: 2 on a D110, which takes 1 to 3. |
 | `--printer-info` | Show the printer's model, battery and firmware, then exit. Uses no label. |
 | `-h`, `--help` | Show the options |
 | `-V`, `--version` | Show the version |
@@ -114,7 +114,7 @@ Paths are absolute. A run is good to print when `ok` is true, every item `fits`,
 }
 ```
 
-`peelbit --printer-info --json` prints `ok`, `model`, `battery_percent`, `firmware`, `hardware` and `serial`, with `null` for anything the printer did not report.
+`peelbit --printer-info --json` prints `ok`, `model` (the number), `model_name` (`null` for a model peelbit does not know), `battery_percent`, `firmware`, `hardware` and `serial`, with `null` for anything the printer did not report.
 
 ## Exit status
 

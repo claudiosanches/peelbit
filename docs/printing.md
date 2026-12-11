@@ -12,7 +12,7 @@ The PNG has one pixel per printer dot, so at the label's exact size nothing gets
 
 ## From the terminal
 
-`--print` sends the labels straight to a Niimbot printer. It follows the print sequence of the D110 as documented by the [NiimBlue project](https://printers.niim.blue), over classic Bluetooth or a USB serial device. It works on Linux only.
+`--print` sends the labels straight to a Niimbot printer, over classic Bluetooth or a USB serial device. It works on Linux only. It asks the printer for its model first, then uses that model's print sequence, density range and resolution, as documented by the [NiimBlue project](https://printers.niim.blue).
 
 This is experimental. It has not been verified on a printer yet, so start with `--printer-info`, which uses no label, and print one label before a batch.
 
@@ -38,7 +38,7 @@ A printer connected by USB may show up as a serial device such as `/dev/ttyACM0`
 peelbit --printer-info --printer AA:BB:CC:DD:EE:FF
 ```
 
-It prints the printer's model number, battery level, firmware and hardware versions, and serial number, one per line. Anything the printer does not report shows as `unknown`.
+It prints the printer's model name and number, battery level, firmware and hardware versions, and serial number, one per line. Anything the printer does not report shows as `unknown`.
 
 Set `PEELBIT_PRINTER` to skip `--printer` from then on:
 
@@ -53,11 +53,12 @@ peelbit label.toml --print
 peelbit label.toml --print --density 3
 ```
 
-peelbit writes the files as usual, then sends every label as one print job, one page per label, and waits for each to come out.
+peelbit writes the files as usual, then sends every label as one print job, one page per label, and waits until they are out.
 
-- `--density` sets the darkness: 1 to 3 on a D110, 2 by default. Raise it if thin lines come out faint.
-- The print head runs across the label's short side. A label longer than the head is turned a quarter clockwise, so its left edge comes out first. A label narrower than the head is centered on it.
-- The head width comes from the label's `print_width_mm`, or the label's short side when that is not set. A label wider than the head both ways is an error.
+- `--density` sets the darkness, within the model's range: 1 to 3 on a D110, 2 by default. Without it, the model's default is used. Raise it if thin lines come out faint.
+- On printers for narrow labels, such as the D110, the head runs across the label's short side. A label longer than the head is turned a quarter clockwise, so its left edge comes out first. Printers for wide labels, such as the B1, print labels as drawn, top first.
+- The head width comes from the label's `print_width_mm`. Without it, the head is taken to be as wide as the label's short side on a narrow-label printer, or as the label's width on a wide-label printer. A label narrower than the head is centered on it. A label that does not fit the head is an error.
+- The label's `dpi` must match the printer's: 203, or 300 for the M2-H.
 - Each label prints once. For more, raise `copies` in the config, which repeats the item list, or run the command again.
 
 ### Problems
@@ -69,9 +70,24 @@ peelbit writes the files as usual, then sends every label as one print job, one 
 | `Connection refused` | The address may be the Bluetooth Low Energy one. Try the other address, or pair first. |
 | `Permission denied` | For a serial device, your user cannot open it. Join the `dialout` group and log in again. |
 | `no reply from the printer` | Connected, but the printer did not answer. It may be a model that speaks another version of the protocol. |
+| `peelbit cannot print on the ... yet` | The model needs a print sequence peelbit does not have. See [Models](#models). |
+| `the ... takes density 1 to 3` | Pass a lower `--density`. |
+| `the ... prints at 300 dpi` | Set `dpi` in the config's `label` table to the printer's resolution. |
+| `warning: unknown printer model` | peelbit does not know the model number, and prints with the D110's sequence. Check the result, and report the number. |
 | `the printer refused the density` | The density is out of the printer's range. Try a lower `--density`. |
 | `the printer reported error 0x..` | The printer stopped with an error, such as no labels loaded or the lid open. The [protocol page](https://printers.niim.blue/interfacing/proto/) lists the codes. |
 
-### Other printers
+### Models
 
-The protocol is shared across Niimbot printers, but the print sequence and image packets differ by model and firmware. peelbit sends the D110's sequence, which NiimBlue lists for the D110 and D11. Other models may work or may need changes in [src/niimbot.rs](../src/niimbot.rs). For another printer's label size and resolution, set them in the config's [label](config.md#label) table.
+The protocol is shared across Niimbot printers, but the print sequence differs by model and firmware. peelbit has two of NiimBlue's sequences:
+
+| Sequence | Models | Labels |
+| --- | --- | --- |
+| D110 | D110 | narrow, turned |
+| D110 | B21S, B21S C2B | wide, as drawn |
+| B1 | N1, D101 | narrow, turned |
+| B1 | B1, B21 C2B, M2-H | wide, as drawn |
+
+None has been tried with peelbit yet. The D11, D11S, D11-H, D110-M, B21, B21 L2B, B21 Pro, B1 Pro, C1, EP1C and H1S need other sequences, and peelbit stops with an error on them. A model it does not know prints with the D110's sequence, with a warning. Adding a model or a sequence happens in [src/niimbot.rs](../src/niimbot.rs).
+
+For another printer's label size and resolution, set them in the config's [label](config.md#label) table.

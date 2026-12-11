@@ -1,5 +1,5 @@
 //! The Niimbot printer protocol, as documented by the NiimBlue project at
-//! printers.niim.blue, for the D110 and printers that print the same way.
+//! printers.niim.blue, for the D110 and B1 and printers that print like them.
 
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,78 @@ const GAP_LABELS: u8 = 1;
 const ERROR: u8 = 0xdb;
 /// Command the printer sends for a request it does not know.
 const UNKNOWN: u8 = 0x00;
+
+/// How a printer family runs a print job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Task {
+    /// The job start has no page count, and each page sets its copies and is
+    /// printed before the next is sent.
+    D110,
+    /// The job start carries the page count, the copies go with the page size,
+    /// and the printer reports when every page is done.
+    B1,
+}
+
+/// How a printer's head meets the label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feed {
+    /// The head spans the label's short side: wide labels turn a quarter clockwise.
+    Left,
+    /// The head spans the label's width: labels print as drawn, top first.
+    Top,
+}
+
+/// A printer model, from the NiimBlue model table.
+#[derive(Debug)]
+pub struct Model {
+    /// Name as sold.
+    pub name: &'static str,
+    /// Model numbers it reports.
+    pub ids: &'static [u32],
+    /// How it prints, or None when it needs a sequence peelbit does not have yet.
+    pub task: Option<Task>,
+    /// How the head meets the label.
+    pub feed: Feed,
+    /// Print resolution in dots per inch.
+    pub dpi: u32,
+    /// Highest density it takes.
+    pub max_density: u8,
+    /// Density it uses by default.
+    pub density: u8,
+}
+
+/// Known models. Those without a task print in ways peelbit does not support yet.
+#[rustfmt::skip]
+pub const MODELS: &[Model] = &[
+    Model { name: "D110", ids: &[2304, 2305], task: Some(Task::D110), feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
+    Model { name: "B21S", ids: &[777], task: Some(Task::D110), feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
+    Model { name: "B21S C2B", ids: &[776], task: Some(Task::D110), feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
+    Model { name: "B1", ids: &[4096], task: Some(Task::B1), feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
+    Model { name: "B21 C2B", ids: &[771, 775], task: Some(Task::B1), feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
+    Model { name: "M2-H", ids: &[4608], task: Some(Task::B1), feed: Feed::Top, dpi: 300, max_density: 5, density: 3 },
+    Model { name: "N1", ids: &[3586], task: Some(Task::B1), feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
+    Model { name: "D101", ids: &[2560], task: Some(Task::B1), feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
+    Model { name: "D11", ids: &[512], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
+    Model { name: "D11S", ids: &[514], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
+    Model { name: "D11-H", ids: &[528], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3 },
+    Model { name: "D110-M", ids: &[2320], task: None, feed: Feed::Left, dpi: 203, max_density: 5, density: 3 },
+    Model { name: "B21", ids: &[768], task: None, feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
+    Model { name: "B21 L2B", ids: &[769], task: None, feed: Feed::Top, dpi: 203, max_density: 5, density: 3 },
+    Model { name: "B21 Pro", ids: &[785], task: None, feed: Feed::Top, dpi: 300, max_density: 5, density: 3 },
+    Model { name: "B1 Pro", ids: &[4097], task: None, feed: Feed::Top, dpi: 300, max_density: 5, density: 3 },
+    Model { name: "C1", ids: &[5120], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3 },
+    Model { name: "EP1C", ids: &[5121], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3 },
+    Model { name: "H1S", ids: &[4352], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2 },
+];
+
+/// Finds a model by the number the printer reports.
+///
+/// # Arguments
+///
+/// * `id` - The model number.
+pub fn model(id: u32) -> Option<&'static Model> {
+    MODELS.iter().find(|m| m.ids.contains(&id))
+}
 
 /// One protocol packet: a command byte and its data.
 #[derive(Clone, Debug, PartialEq)]
@@ -219,17 +291,26 @@ impl Printer {
         Ok(())
     }
 
+    /// Asks the printer for its model number.
+    ///
+    /// # Errors
+    ///
+    /// If the link fails or the printer does not answer.
+    pub fn model_id(&mut self) -> Result<u32> {
+        // Each info answer comes back as 0x40 plus the key.
+        Ok(number(&self.request(0x40, &[0x08], 0x48)?))
+    }
+
     /// Asks the printer for its model, battery, versions and serial number.
     ///
     /// # Errors
     ///
     /// If the link fails or the printer does not answer at all.
     pub fn info(&mut self) -> Result<Info> {
-        let mut info = Info::default();
-        let number = |data: &[u8]| data.iter().fold(0u32, |acc, b| acc << 8 | *b as u32);
-        // Each answer comes back as 0x40 plus the key.
-        let model = self.request(0x40, &[0x08], 0x48)?;
-        info.model = Some(number(&model));
+        let mut info = Info {
+            model: Some(self.model_id()?),
+            ..Info::default()
+        };
         if let Ok(data) = self.request(0x40, &[0x0a], 0x4a) {
             info.battery = Some(number(&data));
         }
@@ -249,9 +330,9 @@ impl Printer {
     ///
     /// # Arguments
     ///
-    /// * `pages` - Pages already turned to the print head: one row per bitmap row,
-    ///   the head's width wide.
-    /// * `density` - Darkness, 1 to 3 on a D110.
+    /// * `task` - How this printer runs a job.
+    /// * `pages` - Pages already turned to the print head: one row per bitmap row.
+    /// * `density` - Darkness, within the model's range.
     /// * `progress` - Called with the page number before each page is sent.
     ///
     /// # Errors
@@ -259,28 +340,49 @@ impl Printer {
     /// If the printer refuses a step, reports an error, or stops answering.
     pub fn print(
         &mut self,
+        task: Task,
         pages: &[Bitmap],
         density: u8,
         mut progress: impl FnMut(usize),
     ) -> Result<()> {
+        let total =
+            u16::try_from(pages.len()).map_err(|_| anyhow!("too many labels for one job"))?;
         self.step("the density", 0x21, &[density], 0x31)?;
         self.step("the label type", 0x23, &[GAP_LABELS], 0x33)?;
-        self.step("to start", 0x01, &[1], 0x02)?;
+        match task {
+            Task::D110 => self.step("to start", 0x01, &[1], 0x02)?,
+            Task::B1 => {
+                let [hi, lo] = total.to_be_bytes();
+                self.step("to start", 0x01, &[hi, lo, 0, 0, 0, 0, 0], 0x02)?
+            }
+        }
         for (i, page) in pages.iter().enumerate() {
             progress(i + 1);
-            self.step("to clear", 0x20, &[1], 0x30)?;
+            if task == Task::D110 {
+                self.step("to clear", 0x20, &[1], 0x30)?;
+            }
             self.step("the page", 0x03, &[1], 0x04)?;
             let rows = page.height as u16;
             let cols = page.width as u16;
             let mut size = rows.to_be_bytes().to_vec();
             size.extend(cols.to_be_bytes());
+            if task == Task::B1 {
+                size.extend(1u16.to_be_bytes());
+            }
             self.step("the page size", 0x13, &size, 0x14)?;
-            self.step("the copies", 0x15, &1u16.to_be_bytes(), 0x16)?;
+            if task == Task::D110 {
+                self.step("the copies", 0x15, &1u16.to_be_bytes(), 0x16)?;
+            }
             for (row, data) in rows_of(page) {
                 self.send_row(row, &data)?;
             }
             self.step("to end the page", 0xe3, &[1], 0xe4)?;
-            self.wait_printed(i + 1)?;
+            if task == Task::D110 {
+                self.wait_printed(i + 1)?;
+            }
+        }
+        if task == Task::B1 {
+            self.wait_printed(pages.len())?;
         }
         let deadline = Instant::now() + PAGE_TIMEOUT;
         while self.request(0xf3, &[1], 0xf4)?.first() != Some(&1) {
@@ -317,13 +419,14 @@ impl Printer {
     ///
     /// # Arguments
     ///
-    /// * `page` - Number of the page sent last, counting from 1.
+    /// * `page` - Number of the page to wait for, counting from 1.
     ///
     /// # Errors
     ///
-    /// If the status reports an error or the page takes too long.
+    /// If the status reports an error or a page takes too long.
     fn wait_printed(&mut self, page: usize) -> Result<()> {
-        let deadline = Instant::now() + PAGE_TIMEOUT;
+        let mut deadline = Instant::now() + PAGE_TIMEOUT;
+        let mut last = 0;
         loop {
             let status = self.request(0xa3, &[1], 0xb3)?;
             if status.len() >= 10 && status[9] != 0 {
@@ -336,12 +439,25 @@ impl Printer {
             if done >= page {
                 return Ok(());
             }
+            if done > last {
+                last = done;
+                deadline = Instant::now() + PAGE_TIMEOUT;
+            }
             if Instant::now() > deadline {
                 bail!("page {page} did not finish printing");
             }
             std::thread::sleep(Duration::from_millis(200));
         }
     }
+}
+
+/// Reads big-endian bytes as a number.
+///
+/// # Arguments
+///
+/// * `data` - The bytes, most significant first.
+fn number(data: &[u8]) -> u32 {
+    data.iter().fold(0u32, |acc, b| acc << 8 | *b as u32)
 }
 
 /// Splits a page into rows of packed bits, first dot in the high bit.
@@ -363,19 +479,21 @@ fn rows_of(page: &Bitmap) -> impl Iterator<Item = (u16, Vec<u8>)> + '_ {
 
 /// Turns a label so its rows run across the print head, and centers it there.
 ///
-/// A label wider than the head is turned a quarter clockwise, so its left edge
-/// prints first.
+/// On a `Left` printer a label wider than the head is turned a quarter clockwise,
+/// so its left edge prints first. A `Top` printer prints labels as drawn. Pages are
+/// a whole number of bytes wide.
 ///
 /// # Arguments
 ///
 /// * `label` - The label as laid out.
 /// * `head` - Print head width in dots.
+/// * `feed` - How the head meets the label.
 ///
 /// # Errors
 ///
-/// If the label is wider than the head both ways.
-pub fn to_head(label: &Bitmap, head: u32) -> Result<Bitmap> {
-    let turn = label.width > head;
+/// If the label does not fit the head.
+pub fn to_head(label: &Bitmap, head: u32, feed: Feed) -> Result<Bitmap> {
+    let turn = feed == Feed::Left && label.width > head;
     let across = if turn { label.height } else { label.width };
     if across > head {
         bail!(
@@ -385,8 +503,9 @@ pub fn to_head(label: &Bitmap, head: u32) -> Result<Bitmap> {
         );
     }
     let rows = if turn { label.width } else { label.height };
-    let pad = (head - across) / 2;
-    let mut page = Bitmap::new(head, rows);
+    let width = head.next_multiple_of(8);
+    let pad = (width - across) / 2;
+    let mut page = Bitmap::new(width, rows);
     for y in 0..rows {
         for x in 0..across {
             let v = if turn {
@@ -394,7 +513,7 @@ pub fn to_head(label: &Bitmap, head: u32) -> Result<Bitmap> {
             } else {
                 label.get(x, y)
             };
-            page.data[(y * head + pad + x) as usize] = v;
+            page.data[(y * width + pad + x) as usize] = v;
         }
     }
     Ok(page)
@@ -452,14 +571,146 @@ mod tests {
 
     #[test]
     fn wide_labels_turn_clockwise() {
-        // A 6 x 2 label with its top left dot inked, on a 4 dot head.
+        // A 10 x 2 label with its top left dot inked, on a 4 dot head.
+        let mut label = Bitmap::new(10, 2);
+        label.fill_rect(0, 0, 1, 1, 255);
+        let page = to_head(&label, 4, Feed::Left).unwrap();
+        // Widened to a whole byte.
+        assert_eq!((page.width, page.height), (8, 10));
+        // The left column prints first, read from the bottom up, centered.
+        assert_eq!(page.get(3, 0), 0);
+        assert_eq!(page.get(4, 0), 255);
+        assert!(to_head(&Bitmap::new(16, 16), 4, Feed::Left).is_err());
+    }
+
+    #[test]
+    fn top_fed_labels_print_as_drawn() {
         let mut label = Bitmap::new(6, 2);
         label.fill_rect(0, 0, 1, 1, 255);
-        let page = to_head(&label, 4).unwrap();
-        assert_eq!((page.width, page.height), (4, 6));
-        // The left column prints first, read from the bottom up, centered.
-        assert_eq!(page.get(1, 0), 0);
-        assert_eq!(page.get(2, 0), 255);
-        assert!(to_head(&Bitmap::new(8, 8), 4).is_err());
+        let page = to_head(&label, 6, Feed::Top).unwrap();
+        // Widened to a whole byte and centered.
+        assert_eq!((page.width, page.height), (8, 2));
+        assert_eq!(page.get(1, 0), 255);
+        assert!(to_head(&label, 4, Feed::Top).is_err());
+    }
+
+    #[test]
+    fn model_numbers_are_unique() {
+        let mut ids: Vec<u32> = MODELS.iter().flat_map(|m| m.ids.iter().copied()).collect();
+        let count = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), count);
+        assert_eq!(model(2304).map(|m| m.name), Some("D110"));
+        assert!(model(1).is_none());
+    }
+
+    /// A printer that answers every request, and records what it was sent.
+    struct Fake {
+        /// Bytes from the client not yet parsed.
+        inbox: Vec<u8>,
+        /// Bytes waiting to be read by the client.
+        outbox: Vec<u8>,
+        /// Packets received, in order, shared with the test.
+        log: std::rc::Rc<std::cell::RefCell<Vec<Packet>>>,
+        /// Pages ended so far.
+        pages: u16,
+    }
+
+    impl std::io::Write for Fake {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.inbox.extend(buf);
+            while let Some(p) = Packet::take(&mut self.inbox) {
+                self.log.borrow_mut().push(p.clone());
+                let data = match p.cmd {
+                    0x84 | 0x85 => continue,
+                    0x40 => vec![0x09, 0x00],
+                    0xe3 => {
+                        self.pages += 1;
+                        vec![1]
+                    }
+                    0xa3 => {
+                        let mut status = self.pages.to_be_bytes().to_vec();
+                        status.extend([0; 8]);
+                        status
+                    }
+                    _ => vec![1],
+                };
+                let reply = match p.cmd {
+                    0x40 => 0x40 + p.data[0],
+                    0x01 | 0x03 | 0x13 | 0x15 | 0xc1 | 0xe3 | 0xf3 => p.cmd + 1,
+                    0x20 | 0x21 | 0x23 | 0xa3 => p.cmd + 0x10,
+                    c => panic!("unexpected command {c:#04x}"),
+                };
+                self.outbox.extend(Packet { cmd: reply, data }.encode());
+            }
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl std::io::Read for Fake {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.outbox.is_empty() {
+                return Err(std::io::ErrorKind::WouldBlock.into());
+            }
+            let n = buf.len().min(self.outbox.len());
+            buf[..n].copy_from_slice(&self.outbox[..n]);
+            self.outbox.drain(..n);
+            Ok(n)
+        }
+    }
+
+    /// Prints two pages on a fake printer and returns the packets sent.
+    ///
+    /// # Arguments
+    ///
+    /// * `task` - How the job runs.
+    fn job(task: Task) -> Vec<Packet> {
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let fake = Fake {
+            inbox: Vec::new(),
+            outbox: Vec::new(),
+            log: log.clone(),
+            pages: 0,
+        };
+        let mut printer = Printer::connect(Box::new(fake)).unwrap();
+        assert_eq!(printer.model_id().unwrap(), 2304);
+        let mut page = Bitmap::new(8, 2);
+        page.fill_rect(0, 0, 1, 1, 255);
+        printer
+            .print(task, &[page.clone(), page], 2, |_| {})
+            .unwrap();
+        log.take()
+    }
+
+    #[test]
+    fn d110_jobs_wait_for_each_page() {
+        let page = [0x20, 0x03, 0x13, 0x15, 0x85, 0x84, 0xe3, 0xa3];
+        let mut want = vec![0xc1, 0x40, 0x21, 0x23, 0x01];
+        want.extend(page);
+        want.extend(page);
+        want.push(0xf3);
+        let sent = job(Task::D110);
+        assert_eq!(sent.iter().map(|p| p.cmd).collect::<Vec<_>>(), want);
+        assert_eq!(sent[4].data, [1]);
+        assert_eq!(sent[7].data, [0, 2, 0, 8]);
+    }
+
+    #[test]
+    fn b1_jobs_wait_once_at_the_end() {
+        let page = [0x03, 0x13, 0x85, 0x84, 0xe3];
+        let mut want = vec![0xc1, 0x40, 0x21, 0x23, 0x01];
+        want.extend(page);
+        want.extend(page);
+        want.extend([0xa3, 0xf3]);
+        let sent = job(Task::B1);
+        assert_eq!(sent.iter().map(|p| p.cmd).collect::<Vec<_>>(), want);
+        // The start carries the page count, the page size the copies.
+        assert_eq!(sent[4].data, [0, 2, 0, 0, 0, 0, 0]);
+        assert_eq!(sent[6].data, [0, 2, 0, 8, 0, 1]);
     }
 }

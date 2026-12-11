@@ -93,7 +93,7 @@ Tests cover the layout rules, the encoders and the protocol framing. [tests/exam
 
 Every packet is `55 55`, a command byte, a length byte, the data, a checksum, and `aa aa`. The checksum is the XOR of the command, the length and every data byte. Each request gets a reply with its own command byte, listed below. A reply to a setting carries `01` for success.
 
-The D110 print job:
+Before a job, peelbit reads the model with `40 08` and looks it up in `MODELS`, which gives the sequence, density range, resolution and which way labels feed. The D110 sequence:
 
 | Step | Request | Data | Reply |
 | --- | --- | --- | --- |
@@ -109,4 +109,6 @@ The D110 print job:
 | Status, until the page is done | `a3` | `01` | `b3` |
 | End the job, until it answers `01` | `f3` | `01` | `f4` |
 
-Rows run across the 96-dot head, first dot in the high bit of the first byte, with 1 for ink. `40` with a key reads printer information: `08` model, `09` firmware, `0a` battery, `0b` serial, `0c` hardware.
+The B1 sequence differs in three steps. The job start carries the page count and five more bytes: `00 02 00 00 00 00 00` for two pages. There is no clear or quantity step, and the page size has the copies as a third 2-byte number. Status is polled once, after the last page, until it reports every page done.
+
+Rows run across the head, first dot in the high bit of the first byte, with 1 for ink, padded to a whole byte. `40` with a key reads printer information: `08` model, `09` firmware, `0a` battery, `0b` serial, `0c` hardware.

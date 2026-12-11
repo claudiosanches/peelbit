@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use clap::Parser;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
@@ -53,9 +53,9 @@ struct Cli {
     /// such as /dev/ttyACM0.
     #[arg(long, env = "PEELBIT_PRINTER", value_name = "DEVICE")]
     printer: Option<String>,
-    /// Print darkness, 1 to 3 on a D110.
-    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=5))]
-    density: u8,
+    /// Print darkness. Defaults to the printer's own default: 2 on a D110, which takes 1 to 3.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
+    density: Option<u8>,
     /// Show the printer's model, battery and firmware, then exit.
     #[arg(long)]
     printer_info: bool,
@@ -344,27 +344,57 @@ fn open_printer(device: Option<&str>) -> Result<niimbot::Printer> {
 /// * `labels` - The labels as written.
 /// * `label` - The label size, for the print head width.
 /// * `device` - The printer.
-/// * `density` - Print darkness.
+/// * `density` - Print darkness, or None for the model's default.
 /// * `quiet` - Leave stderr alone, for JSON output.
 ///
 /// # Errors
 ///
-/// If the printer cannot be reached, a label does not fit its head, or printing fails.
+/// If the printer cannot be reached, is a model peelbit cannot print on, does not
+/// take the density or resolution, a label does not fit its head, or printing fails.
 fn print_labels(
     labels: &[Bitmap],
     label: &Label,
     device: Option<&str>,
-    density: u8,
+    density: Option<u8>,
     quiet: bool,
 ) -> Result<usize> {
-    let short = label.dots(label.width_mm.min(label.height_mm));
-    let head = label.print_width_mm.map_or(short, |mm| label.dots(mm));
+    use niimbot::{Feed, Task};
+    let mut printer = open_printer(device)?;
+    let id = printer.model_id()?;
+    let (task, feed, density) = match niimbot::model(id) {
+        Some(model) => {
+            let name = model.name;
+            let task = model
+                .task
+                .ok_or_else(|| anyhow!("peelbit cannot print on the {name} yet"))?;
+            let density = density.unwrap_or(model.density);
+            if density > model.max_density {
+                bail!("the {name} takes density 1 to {}", model.max_density);
+            }
+            if (label.dpi - model.dpi as f64).abs() > 1.0 {
+                bail!(
+                    "the {name} prints at {} dpi and the label is drawn at {}: set label.dpi",
+                    model.dpi,
+                    label.dpi
+                );
+            }
+            (task, model.feed, density)
+        }
+        None => {
+            eprintln!("warning: unknown printer model {id}, printing as on a D110");
+            (Task::D110, Feed::Left, density.unwrap_or(2))
+        }
+    };
+    let across = match feed {
+        Feed::Left => label.width_mm.min(label.height_mm),
+        Feed::Top => label.width_mm,
+    };
+    let head = label.dots(label.print_width_mm.unwrap_or(across));
     let pages = labels
         .iter()
-        .map(|bm| niimbot::to_head(bm, head))
+        .map(|bm| niimbot::to_head(bm, head, feed))
         .collect::<Result<Vec<_>>>()?;
-    let mut printer = open_printer(device)?;
-    printer.print(&pages, density, |n| {
+    printer.print(task, &pages, density, |n| {
         if !quiet {
             eprintln!("printing label {n} of {}", pages.len());
         }
@@ -389,6 +419,7 @@ fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
         let value = serde_json::json!({
             "ok": true,
             "model": info.model,
+            "model_name": info.model.and_then(niimbot::model).map(|m| m.name),
             "battery_percent": battery,
             "firmware": info.firmware,
             "hardware": info.hardware,
@@ -398,7 +429,11 @@ fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
         return Ok(());
     }
     let show = |v: Option<String>| v.unwrap_or_else(|| "unknown".into());
-    println!("model     {}", show(info.model.map(|m| m.to_string())));
+    let model = info.model.map(|id| match niimbot::model(id) {
+        Some(m) => format!("{} ({id})", m.name),
+        None => format!("unknown ({id})"),
+    });
+    println!("model     {}", show(model));
     println!("battery   {}", show(battery.map(|b| format!("{b}%"))));
     println!("firmware  {}", show(info.firmware.map(|v| v.to_string())));
     println!("hardware  {}", show(info.hardware.map(|v| v.to_string())));
