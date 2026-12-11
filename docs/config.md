@@ -215,7 +215,7 @@ Sources:
 - `material-rounded`, `material-sharp`, `material-outlined`: [Material Symbols](https://fonts.google.com/icons), by the name shown there, such as `home` or `volume_up`.
 - `phosphor`: [Phosphor Icons](https://phosphoricons.com), such as `house`.
 
-One icon can use another set with a prefix, as in `material-rounded:home`. `weight` and `filled` apply to the default set only, so a prefixed icon gets its set's defaults. A name ending in `.svg` is a file. Material and Phosphor icons are downloaded from jsDelivr on first use and cached in `~/.cache/peelbit`, or `$XDG_CACHE_HOME/peelbit`, so later runs work offline.
+One icon can use another set with a prefix, as in `material-rounded:home`. `weight` and `filled` apply to the default set only, so a prefixed icon gets its set's defaults. A name ending in `.svg` is a file. Material and Phosphor icons are downloaded from jsDelivr on first use and cached in `~/.cache/peelbit`, `%LOCALAPPDATA%\peelbit` on Windows, or `$XDG_CACHE_HOME/peelbit` when that is set, so later runs work offline.
 
 All pixel icons drawn at one size share a whole number of dots per pixel, set by the largest of them, so they line up. SVG icons scale to fill the icon box.
 

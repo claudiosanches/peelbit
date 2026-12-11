@@ -153,16 +153,23 @@ impl Remote {
     }
 }
 
-/// Returns the folder for downloaded icons: `$XDG_CACHE_HOME/peelbit` or `~/.cache/peelbit`.
+/// Returns the folder for downloaded icons: `$XDG_CACHE_HOME/peelbit`, else
+/// `%LOCALAPPDATA%\peelbit` on Windows and `~/.cache/peelbit` elsewhere.
 ///
 /// # Errors
 ///
-/// If neither `XDG_CACHE_HOME` nor `HOME` is set.
+/// If none of those variables is set.
 fn cache_dir() -> Result<PathBuf> {
-    let base = match std::env::var_os("XDG_CACHE_HOME") {
-        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => PathBuf::from(std::env::var_os("HOME").ok_or_else(|| anyhow!("HOME is not set"))?)
-            .join(".cache"),
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .ok_or_else(|| anyhow!("{name} is not set"))
+    };
+    let base = match var("XDG_CACHE_HOME") {
+        Ok(dir) => dir,
+        Err(_) if cfg!(windows) => var("LOCALAPPDATA")?,
+        Err(_) => var("HOME")?.join(".cache"),
     };
     Ok(base.join("peelbit"))
 }
