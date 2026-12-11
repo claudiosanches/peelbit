@@ -80,6 +80,12 @@ Tests cover the layout rules, the encoders and the protocol framing. [tests/exam
 
   Run it with `pip install zxing-cpp pillow`, as `python decode.py out/label-*.png`.
 
+## CI and releases
+
+[ci.yml](../.github/workflows/ci.yml) runs `make lint`, the tests on Linux, macOS and Windows, and a check with Rust 1.89, the oldest supported, on every push to `main` and every pull request.
+
+Pushing a tag such as `v0.1.0` runs [release.yml](../.github/workflows/release.yml). It builds peelbit for Linux x86_64, macOS on Apple silicon and Windows x86_64, and attaches the archives to a GitHub release for the tag. Raise `version` in `Cargo.toml` to match before tagging.
+
 ## Adding things
 
 - **A preset:** add a table to [assets/presets.toml](../assets/presets.toml), and a row to the presets table in [config.md](config.md#label).
