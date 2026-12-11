@@ -5,7 +5,7 @@ peelbit is built so an AI assistant can make labels on its own: it writes a conf
 ## The loop
 
 1. Read the [config reference](config.md). It is the whole schema, with the layout rules and sizes in millimeters and dots.
-2. Write the config to a file. TOML suits most labels. Lua suits items that follow a pattern, such as numbered tags.
+2. Write the config to a file. TOML suits most labels. Lua suits items that follow a pattern, such as numbered tags. A Lua config cannot run commands or open files, so a script an assistant wrote can only describe labels.
 3. Run `peelbit label.toml --json -o out/NAME`.
 4. If `ok` is false, read `error`. It names the field, as in `items[2].row[0].barcode`. Fix it and run again.
 5. If an item has `fits: false`, or `warnings` is not empty, change the config and run again. [Errors and warnings](cli.md#errors-and-warnings) says what each warning needs.
@@ -21,21 +21,29 @@ Things that help:
 
 ## A skill
 
-A skill is a set of instructions an assistant loads when a task calls for it. For Claude Code, save this as `~/.claude/skills/labels/SKILL.md`, and replace `/path/to/peelbit` with where this repository is:
+A skill is a set of instructions an assistant loads when a task calls for it. For Claude Code, install peelbit with `make install`, save this as `~/.claude/skills/labels/SKILL.md`, and replace `/path/to/peelbit` with where this repository is:
 
 ```markdown
 ---
 name: labels
-description: Design and print labels and stickers with peelbit on the Niimbot label printer. Use when asked for a label, sticker, tag, cable tag, asset tag, QR code or barcode label.
+description: Design and print labels and stickers with peelbit on the Niimbot D110 label printer. Use when asked for a label, sticker, tag, cable tag, asset tag, keyboard key label, QR code, Data Matrix or barcode label, or to print one.
 ---
 
-1. Read /path/to/peelbit/docs/config.md before writing a config.
-2. Write the config to a new folder under ~/labels, named after the job. Use the
-   niimbot-d110-40x12 or niimbot-d110-30x12 preset unless asked otherwise.
-3. Run `peelbit CONFIG --json -o FOLDER/out` from that folder.
-4. Fix and rerun until `ok` is true, every item `fits`, and `warnings` is empty.
-5. Look at the preview image, then show it to the user with the config.
-6. Print with `peelbit CONFIG --print` only when the user asks to print.
+peelbit renders labels from a TOML or Lua config into 1-bit PNGs at the printer's resolution, and can print them. Its docs are in /path/to/peelbit/docs.
+
+1. Read docs/config.md before writing a config. It is the whole schema. Run
+   `peelbit --list --json` for the presets and pixel icon names.
+2. Write the config to a new folder under ~/labels, named after the job. Use TOML,
+   or Lua when items follow a pattern. Use the niimbot-d110-40x12 or
+   niimbot-d110-30x12 preset unless the user asks for another size.
+3. From that folder, run `peelbit CONFIG --json -o out`.
+4. If `ok` is false, `error` names the field: fix it and run again. If an item has
+   `fits: false` or `warnings` is not empty, change the config and run again.
+   docs/cli.md lists each warning and what it needs.
+5. Look at `out/preview.png`, then show it and the config to the user.
+6. Print only when the user asks. Run `peelbit --printer-info` first, then
+   `peelbit CONFIG --print`. If either says no printer was given, ask the user for
+   the printer's Bluetooth address and pass it with `--printer`.
 ```
 
 Set `PEELBIT_PRINTER` in your shell profile so the skill needs no address. Change the presets and folders to suit your printer and habits. The assistant follows these steps the same way each time, and the error messages and JSON fields tell it what to change.
