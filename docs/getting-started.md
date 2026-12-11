@@ -10,7 +10,15 @@ peelbit needs Rust 1.89 or newer and `make`. In a copy of this repository:
 make install
 ```
 
-This puts `peelbit` in `~/.local/bin`. Set `PREFIX` to install elsewhere, or run `make install-cargo` to install into `~/.cargo/bin` instead. Check that it runs:
+This puts `peelbit` in `~/.local/bin`, its man page in `~/.local/share/man`, and completions for bash, zsh and fish under `~/.local/share`. Set `PREFIX` to install elsewhere, or run `make install-cargo` to install only the binary into `~/.cargo/bin` instead.
+
+zsh looks for completions in the folders listed in `fpath`. If `~/.local/share/zsh/site-functions` is not one of them, add this to `~/.zshrc` before `compinit`:
+
+```
+fpath=(~/.local/share/zsh/site-functions $fpath)
+```
+
+`peelbit --completions SHELL` prints the script for bash, zsh, fish, elvish or PowerShell, and `peelbit --man` prints the man page, for other setups. Check that it runs:
 
 ```
 peelbit --list

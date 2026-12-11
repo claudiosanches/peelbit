@@ -31,13 +31,19 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           name="peelbit-${GITHUB_REF_NAME}-${TARGET}"
-          mkdir "$name"
+          mkdir -p "$name/completions"
           cp README.md LICENSE "$name/"
+          exe=target/release/peelbit
+          if [ "$RUNNER_OS" = Windows ]; then exe=target/release/peelbit.exe; fi
+          cp "$exe" "$name/"
+          "$exe" --man > "$name/peelbit.1"
+          "$exe" --completions bash > "$name/completions/peelbit.bash"
+          "$exe" --completions zsh > "$name/completions/_peelbit"
+          "$exe" --completions fish > "$name/completions/peelbit.fish"
+          "$exe" --completions powershell > "$name/completions/_peelbit.ps1"
           if [ "$RUNNER_OS" = Windows ]; then
-            cp target/release/peelbit.exe "$name/"
             7z a "$name.zip" "$name"
           else
-            cp target/release/peelbit "$name/"
             tar czf "$name.tar.gz" "$name"
           fi
       - uses: actions/upload-artifact@v7

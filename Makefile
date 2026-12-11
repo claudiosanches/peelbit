@@ -87,11 +87,24 @@ demo: build-release ## Regenerate the preview images in demo/ for every example
 
 # ── Install / Uninstall ───────────────────────────────────────────────────────
 
-install: build-release ## Install peelbit into PREFIX/bin (default ~/.local/bin)
-	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/peelbit"
+SHARE := $(DESTDIR)$(PREFIX)/share
 
-uninstall: ## Remove peelbit from PREFIX/bin
-	rm -f "$(DESTDIR)$(PREFIX)/bin/peelbit"
+install: build-release ## Install peelbit, its man page and completions into PREFIX (default ~/.local)
+	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/peelbit"
+	mkdir -p target/share
+	$(BIN) --man > target/share/peelbit.1
+	$(BIN) --completions bash > target/share/peelbit.bash
+	$(BIN) --completions zsh > target/share/_peelbit
+	$(BIN) --completions fish > target/share/peelbit.fish
+	install -Dm644 target/share/peelbit.1 "$(SHARE)/man/man1/peelbit.1"
+	install -Dm644 target/share/peelbit.bash "$(SHARE)/bash-completion/completions/peelbit"
+	install -Dm644 target/share/_peelbit "$(SHARE)/zsh/site-functions/_peelbit"
+	install -Dm644 target/share/peelbit.fish "$(SHARE)/fish/vendor_completions.d/peelbit.fish"
+
+uninstall: ## Remove what install put into PREFIX
+	rm -f "$(DESTDIR)$(PREFIX)/bin/peelbit" "$(SHARE)/man/man1/peelbit.1" \
+	    "$(SHARE)/bash-completion/completions/peelbit" "$(SHARE)/zsh/site-functions/_peelbit" \
+	    "$(SHARE)/fish/vendor_completions.d/peelbit.fish"
 
 install-cargo: ## Install peelbit with cargo into ~/.cargo/bin
 	$(CARGO) install --locked --path .

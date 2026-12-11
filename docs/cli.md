@@ -17,6 +17,8 @@ peelbit [OPTIONS] [CONFIG]
 | `--density N` | Print darkness, 1 to 5. Defaults to the printer's own: 2 on a D110, which takes 1 to 3. |
 | `--printer-info` | Show the printer's model, battery, firmware and loaded roll, then exit. Uses no label. |
 | `--scan` | Look for Niimbot printers nearby for about 10 seconds and show their Bluetooth addresses, then exit. Linux only. |
+| `--completions SHELL` | Print a completion script for `bash`, `zsh`, `fish`, `elvish` or `powershell`, then exit |
+| `--man` | Print the man page, then exit |
 | `-h`, `--help` | Show the options |
 | `-V`, `--version` | Show the version |
 

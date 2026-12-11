@@ -17,7 +17,7 @@ peelbit is a single Rust binary. It needs Rust 1.89 or newer. Lua 5.4 is compile
 | `make run CONFIG=file` | Render a config |
 | `make examples` | Render every example into `out/NAME` |
 | `make demo` | Render every example and update the images in `demo/` |
-| `make install`, `make uninstall` | Install into `PREFIX/bin`, `~/.local/bin` by default |
+| `make install`, `make uninstall` | Install the binary, man page and completions into `PREFIX`, `~/.local` by default |
 | `make install-cargo`, `make uninstall-cargo` | Install with `cargo install` into `~/.cargo/bin` |
 | `make clean` | Remove build output and `out/` |
 
@@ -86,7 +86,7 @@ Tests cover the layout rules, the encoders and the protocol framing. [tests/exam
 
 [ci.yml](../.github/workflows/ci.yml) runs `make lint`, the tests on Linux, macOS and Windows, and a check with Rust 1.89, the oldest supported, on every push to `main` and every pull request.
 
-Pushing a tag such as `v0.1.0` runs [release.yml](../.github/workflows/release.yml). It builds peelbit for Linux x86_64, macOS on Apple silicon and Windows x86_64, and attaches the archives to a GitHub release for the tag. Raise `version` in `Cargo.toml` to match before tagging.
+Pushing a tag such as `v0.1.0` runs [release.yml](../.github/workflows/release.yml). It builds peelbit for Linux x86_64, macOS on Apple silicon and Windows x86_64, and attaches the archives to a GitHub release for the tag. Each archive holds the binary, the man page and completion scripts. Raise `version` in `Cargo.toml` to match before tagging.
 
 ## Adding things
 

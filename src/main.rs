@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, anyhow, bail};
-use clap::Parser;
+use clap::{CommandFactory, Parser, ValueHint};
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -38,13 +38,14 @@ use crate::text::Font;
 #[command(version, about)]
 struct Cli {
     /// Config file, TOML or Lua. Defaults to peelbit.toml or peelbit.lua in the current directory.
+    #[arg(value_hint = ValueHint::FilePath)]
     config: Option<PathBuf>,
     /// Output folder. Overrides output.dir from the config.
-    #[arg(short, long)]
+    #[arg(short, long, value_name = "DIR", value_hint = ValueHint::DirPath)]
     out: Option<PathBuf>,
     /// Data for a Lua config, which reads it as the global `data`: a CSV or TSV file
     /// with a header row, as a list of rows by column name, or a JSON file.
-    #[arg(long, value_name = "FILE")]
+    #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath)]
     data: Option<PathBuf>,
     /// List the label presets and pixel icons, then exit.
     #[arg(long)]
@@ -69,6 +70,12 @@ struct Cli {
     /// Bluetooth addresses, then exit. Linux only.
     #[arg(long)]
     scan: bool,
+    /// Print a completion script for a shell, then exit.
+    #[arg(long, value_name = "SHELL")]
+    completions: Option<clap_complete::Shell>,
+    /// Print the man page, then exit.
+    #[arg(long)]
+    man: bool,
 }
 
 /// What a run produced, printed as text or JSON.
@@ -155,7 +162,19 @@ struct Content {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let json = cli.json;
-    let result = if cli.list {
+    let result = if let Some(shell) = cli.completions {
+        clap_complete::generate(
+            shell,
+            &mut Cli::command(),
+            "peelbit",
+            &mut std::io::stdout(),
+        );
+        Ok(())
+    } else if cli.man {
+        clap_mangen::Man::new(Cli::command())
+            .render(&mut std::io::stdout())
+            .map_err(Into::into)
+    } else if cli.list {
         list(json)
     } else if cli.printer_info {
         printer_info(cli.printer.as_deref(), json)
