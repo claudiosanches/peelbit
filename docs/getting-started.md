@@ -4,9 +4,11 @@ This walks through a first config, from an empty folder to a label ready to prin
 
 ## Install
 
-peelbit needs Rust 1.89 or newer and `make`. In a copy of this repository:
+peelbit needs Rust 1.89 or newer and `make`:
 
 ```
+git clone https://github.com/claudiosanches/peelbit.git
+cd peelbit
 make install
 ```
 

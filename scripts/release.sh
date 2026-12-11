@@ -1,6 +1,7 @@
 #!/bin/sh
 # Moves the Unreleased entries of CHANGELOG.md under VERSION and today's date,
-# sets VERSION in Cargo.toml and Cargo.lock, then commits and tags vVERSION.
+# points its links at the new tag, sets VERSION in Cargo.toml and Cargo.lock,
+# then commits and tags vVERSION.
 set -eu
 version=${1:?usage: scripts/release.sh VERSION}
 cd "$(dirname "$0")/.."
@@ -16,8 +17,17 @@ esac
 ! git rev-parse -q --verify "refs/tags/v$version" >/dev/null || fail "the tag v$version exists"
 [ -n "$(scripts/changelog.sh Unreleased)" ] || fail "CHANGELOG.md has nothing under Unreleased"
 
-awk -v v="$version" -v d="$(date +%Y-%m-%d)" '
+repo=$(sed -n 's/^repository = "\(.*\)"$/\1/p' Cargo.toml)
+[ -n "$repo" ] || fail "Cargo.toml has no repository"
+previous=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
+if [ -n "$previous" ]; then
+    link="$repo/compare/v$previous...v$version"
+else
+    link="$repo/releases/tag/v$version"
+fi
+awk -v v="$version" -v d="$(date +%Y-%m-%d)" -v repo="$repo" -v link="$link" '
     !done && $0 == "## [Unreleased]" { print; print ""; print "## [" v "] - " d; done = 1; next }
+    /^\[Unreleased\]: / { print "[Unreleased]: " repo "/compare/v" v "...HEAD"; print "[" v "]: " link; next }
     { print }' CHANGELOG.md >CHANGELOG.md.tmp
 mv CHANGELOG.md.tmp CHANGELOG.md
 awk -v v="$version" '

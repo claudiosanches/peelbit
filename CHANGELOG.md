@@ -20,3 +20,5 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 - `--completions` and `--man`, installed by `make install`.
 - `--skill` and `make install-skill` for a self-contained AI assistant skill.
 - Release archives for Linux, macOS and Windows.
+
+[Unreleased]: https://github.com/claudiosanches/peelbit/commits/main

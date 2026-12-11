@@ -23,6 +23,8 @@ A Wi-Fi QR code beside a table, and an asset tag with a reverse-video header ove
 Needs Rust 1.89 or newer.
 
 ```
+git clone https://github.com/claudiosanches/peelbit.git
+cd peelbit
 make install
 ```
 

@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.89"
 description = "Print-ready label PNGs for thermal label printers, at the printer's exact resolution"
 license = "MIT"
+repository = "https://github.com/claudiosanches/peelbit"
 readme = "README.md"
 keywords = ["label", "sticker", "thermal-printer", "pixel-art", "niimbot"]
 categories = ["command-line-utilities", "multimedia::images"]
