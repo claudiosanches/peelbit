@@ -57,7 +57,7 @@ Unknown keys and fields that do not apply are errors. TOML inline tables must fi
 
 ### label table
 
-`preset` to start from, then any of `width_mm`, `height_mm`, `dpi`, `margin_mm` (blank border, default 0), `print_width_mm` (head width) and `paper`: `gaps` (default), `transparent`, `black`, `black-mark-gap`, `continuous` or `heat-shrink-tube`. The D110 takes `gaps` and `transparent`.
+`preset` to start from, then any of `width_mm`, `height_mm`, `dpi`, `margin_mm` (blank border, default 0), `print_width_mm` (head width) and `paper`: `gaps` (default), `transparent`, `black`, `black-mark-gap`, `continuous` or `heat-shrink-tube`. The D110 takes `gaps` and `transparent`. For a portrait label, swap the sides: `label = { preset = "niimbot-d110-30x14", width_mm = 14, height_mm = 30 }`.
 
 ### Blocks
 
@@ -96,6 +96,7 @@ A block is an icon name such as `"mic_off"`, or a table with one content field:
 | `line_mm` | `style.line_mm` | border, table, line | Line thickness |
 | `radius_mm` | `style.radius_mm` | border, invert | Corner radius |
 | `padding_mm` | `style.padding_mm` with border, invert or table, else `0` | any | Space inside |
+| `rotate` | `0` | any but line | Clockwise turn: `90`, `180` or `270`, which reads bottom to top |
 
 ### Layout
 
@@ -104,6 +105,7 @@ A block is an icon name such as `"mic_off"`, or a table with one content field:
 - In a row or column, fixed blocks go first. Images, codes, `grow` blocks, and rows or columns holding them split the rest equally.
 - A `border` or `invert` block that is the item fills the cell. In a row it spans the row's height, in a column the column's width.
 - Table columns are as wide as their widest cell.
+- A block with `rotate = 90` or `270` is laid out with its space's sides swapped, then turned. A turned barcode runs along the height. A turned `invert` block in a row makes a sideways tab the row's height.
 
 ### grid
 
@@ -190,6 +192,19 @@ row = [
   { qr = "WIFI:T:WPA;S:HomeNet;P:correct-horse;;" },
   { table = [["SSID", "HomeNet"], ["Pass", "correct-horse"]], lines = "rows" },
 ]
+```
+
+```toml
+label = "niimbot-d110-40x12"
+
+[[items]]
+row = [
+  { text = "PSU", rotate = 270, invert = true },
+  { barcode = "PSU-0042", text = "PSU-0042" },
+]
+
+[text]
+size_mm = 0.9
 ```
 
 ```toml

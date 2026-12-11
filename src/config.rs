@@ -277,6 +277,8 @@ pub struct Spec {
     pub radius_mm: Option<f64>,
     /// Space inside a border, inverted block or table cell, or around a plain block.
     pub padding_mm: Option<f64>,
+    /// Clockwise turn in degrees: 0, 90, 180 or 270.
+    pub rotate: Option<u16>,
 }
 
 /// What a block draws, worked out from its fields.
@@ -439,7 +441,7 @@ impl Block {
         let container = matches!(kind, Kind::Row(_) | Kind::Column(_));
         let is = |kinds: &[&str]| kinds.contains(&name);
         let decorated = spec.border || spec.invert;
-        let rules: [(&str, bool, bool); 12] = [
+        let rules: [(&str, bool, bool); 13] = [
             ("dither", spec.dither, is(&["image"])),
             ("symbology", spec.symbology.is_some(), is(&["barcode"])),
             ("ecc", spec.ecc.is_some(), is(&["qr"])),
@@ -464,6 +466,7 @@ impl Block {
                 spec.border || is(&["table", "line"]),
             ),
             ("radius_mm", spec.radius_mm.is_some(), decorated),
+            ("rotate", spec.rotate.is_some(), !is(&["line"])),
         ];
         for (field, set, allowed) in rules {
             if set && !allowed {
@@ -472,6 +475,9 @@ impl Block {
         }
         if spec.grow && !in_stack {
             bail!("{path}: grow only works inside a row or column");
+        }
+        if spec.rotate.is_some_and(|r| r % 90 != 0 || r >= 360) {
+            bail!("{path}: rotate must be 0, 90, 180 or 270");
         }
         let sizes = [
             ("size_mm", spec.size_mm),
@@ -1045,6 +1051,9 @@ mod tests {
             err("{ column = [{ text = 'a' }, { size_mm = 2 }] }").contains("items[0].column[1]")
         );
         assert!(err("{ row = [] }").contains("no blocks inside"));
+        assert!(check("{ text = 'x', rotate = 270 }").is_ok());
+        assert!(err("{ text = 'x', rotate = 45 }").contains("rotate must be 0, 90, 180 or 270"));
+        assert!(err("{ line = true, rotate = 90 }").contains("rotate does not apply to a line"));
     }
 
     #[test]

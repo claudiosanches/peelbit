@@ -74,6 +74,39 @@ impl Renderer<'_> {
         self.label.dots(mm)
     }
 
+    /// Draws a block, turned if it asks to be.
+    ///
+    /// A block turned a quarter is drawn into the space with its sides swapped,
+    /// then turned, so it ends up the size the space allows.
+    ///
+    /// # Arguments
+    ///
+    /// * `block` - The block.
+    /// * `w` - Available width in dots.
+    /// * `h` - Available height in dots.
+    /// * `in_row` - Whether the parent is a row, which makes a line vertical.
+    /// * `fill` - Whether a border or reverse video spans the whole width and height.
+    ///
+    /// # Errors
+    ///
+    /// If the content cannot be drawn.
+    fn block(
+        &mut self,
+        block: &Block,
+        w: u32,
+        h: u32,
+        in_row: bool,
+        fill: (bool, bool),
+    ) -> Result<Bitmap> {
+        let quarters = u32::from(block.spec().rotate.unwrap_or(0) / 90);
+        if quarters % 2 == 1 {
+            let bm = self.framed(block, h, w, in_row, (fill.1, fill.0))?;
+            return Ok(bm.turn(quarters));
+        }
+        let bm = self.framed(block, w, h, in_row, fill)?;
+        Ok(if quarters == 2 { bm.turn(2) } else { bm })
+    }
+
     /// Draws a block with its border, reverse video or padding.
     ///
     /// # Arguments
@@ -88,7 +121,7 @@ impl Renderer<'_> {
     /// # Errors
     ///
     /// If the content cannot be drawn.
-    fn block(
+    fn framed(
         &mut self,
         block: &Block,
         w: u32,
@@ -727,6 +760,39 @@ mod tests {
             (bm.width, bm.height),
             (2 + 18 + 2 + 18 + 2, 2 + 26 + 2 + 26 + 2)
         );
+    }
+
+    #[test]
+    fn turned_blocks_swap_their_sides() {
+        let plain = draw("{ text = 'AB' }", 100, 50);
+        for rotate in [90, 270] {
+            let bm = draw(&format!("{{ text = 'AB', rotate = {rotate} }}"), 100, 50);
+            assert_eq!((bm.width, bm.height), (plain.height, plain.width));
+        }
+        let bm = draw("{ text = 'AB', rotate = 180 }", 100, 50);
+        assert_eq!(bm, plain.turn(2));
+        assert_eq!(draw("{ text = 'AB', rotate = 90 }", 100, 50), plain.turn(1));
+    }
+
+    #[test]
+    fn turned_barcodes_run_along_a_tall_space() {
+        let bm = draw("{ barcode = 'A', rotate = 90 }", 80, 200);
+        // 66 modules with the quiet zones get 3 dots each in 200, and the bars
+        // span the 80 dots across.
+        assert_eq!((bm.width, bm.height), (80, 198));
+    }
+
+    #[test]
+    fn turned_borders_span_the_row() {
+        let bm = draw(
+            "{ row = [{ text = 'AB', border = true, rotate = 270 }, { text = 'CDEFG' }] }",
+            200,
+            60,
+        );
+        // Turned, the frame spans the row's 60 dots and wraps the text's 14 dots
+        // tall line, inside 2 dots of line and 4 of padding per side.
+        assert_eq!(bm.height, 60);
+        assert_eq!((bm.get(25, 30), bm.get(26, 30)), (255, 0));
     }
 
     #[test]

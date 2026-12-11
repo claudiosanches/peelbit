@@ -53,6 +53,8 @@ A preset name, or a table:
 | `niimbot-d110-30x14-transparent` | 30 x 14 mm, 240 x 112 dots, `paper = "transparent"` | 203 |
 | `niimbot-d110-40x12` | 40 x 12 mm, 320 x 96 dots | 203 |
 
+For a portrait label, swap the sides, as in `label = { preset = "niimbot-d110-30x14", width_mm = 14, height_mm = 30 }`. The files come out portrait, and `--print` feeds the label top first.
+
 A 14 mm label is wider than the D110's 12 mm head, which prints its middle 12 mm. The 14 mm presets set `margin_mm = 1`, so nothing is drawn in the 1 mm along each long edge, and cut guides stop there too. The same margin clears rounded corners up to about 3 mm radius. With a smaller margin, the label is drawn where the head cannot print: peelbit warns, and `--print` refuses a label with ink there.
 
 ## items
@@ -96,6 +98,7 @@ An item is a block. A block is either an icon name, as in `"mic_off"`, or a tabl
 | `line_mm` | number | `style.line_mm` | border, table, line | Line thickness |
 | `radius_mm` | number | `style.radius_mm` | border, invert | Corner radius |
 | `padding_mm` | number | `style.padding_mm` for border, invert and table, else `0` | any | Space inside a border, inverted box or table cell, or around a plain block |
+| `rotate` | `0`, `90`, `180`, `270` | `0` | any but line | Turn the block clockwise, by degrees. `270` reads bottom to top. |
 
 ### Layout
 
@@ -111,6 +114,7 @@ The item gets its whole cell, and the result is centered in it. A block that end
 - That span is the whole space when the row or column is the item, or sits inside a border or inverted box. When it is nested in another row or column, the span is its largest block, so the codes beside it keep their room.
 - In a row or column, fixed blocks are drawn first. Images, codes, blocks with `grow`, and rows or columns that hold any of them split the space left over equally. Images and 2D codes with `size_mm` stay fixed. A `grow` block keeps its whole share, with its content centered.
 - A `line` spans the other blocks of its row or column.
+- A block with `rotate = 90` or `270` is laid out in its space with the width and height swapped, then turned with its border and padding. It follows the rules above in that frame: a turned barcode runs along the height, and a turned block with a border spans a row's height and wraps its content across.
 - In a table, each column is as wide as its widest cell. Cells in a row share a baseline, and every row leaves room for descenders, so one-line rows are the same height. Short rows get empty cells.
 
 ### Examples
@@ -135,6 +139,21 @@ column = [
   { text = "LAPTOP", invert = true },
   { barcode = "PB-0001", text = "PB-0001" },
 ]
+```
+
+A sideways tab beside a barcode:
+
+```toml
+label = "niimbot-d110-40x12"
+
+[[items]]
+row = [
+  { text = "PSU", rotate = 270, invert = true },
+  { barcode = "PSU-0042", text = "PSU-0042" },
+]
+
+[text]
+size_mm = 0.9
 ```
 
 Two framed halves of equal width:

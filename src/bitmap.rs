@@ -218,11 +218,52 @@ impl Bitmap {
         }
         out
     }
+
+    /// Returns a copy turned clockwise by quarter turns.
+    ///
+    /// # Arguments
+    ///
+    /// * `quarters` - Quarter turns, 0 to 3.
+    pub fn turn(&self, quarters: u32) -> Bitmap {
+        let (w, h) = (self.width, self.height);
+        let mut out = match quarters % 2 {
+            1 => Bitmap::new(h, w),
+            _ => Bitmap::new(w, h),
+        };
+        for y in 0..h {
+            for x in 0..w {
+                let (tx, ty) = match quarters % 4 {
+                    1 => (h - 1 - y, x),
+                    2 => (w - 1 - x, h - 1 - y),
+                    3 => (y, w - 1 - x),
+                    _ => (x, y),
+                };
+                out.data[(ty * out.width + tx) as usize] = self.get(x, y);
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turns_go_clockwise() {
+        // A 3 x 2 bitmap with ink at its top left only.
+        let mut bm = Bitmap::new(3, 2);
+        bm.fill_rect(0, 0, 1, 1, 255);
+        let right = bm.turn(1);
+        assert_eq!((right.width, right.height), (2, 3));
+        assert_eq!(right.get(1, 0), 255);
+        assert_eq!(bm.turn(2).get(2, 1), 255);
+        let left = bm.turn(3);
+        assert_eq!((left.width, left.height), (2, 3));
+        assert_eq!(left.get(0, 2), 255);
+        assert_eq!(bm.turn(4), bm);
+        assert_eq!(right.turn(3), bm);
+    }
 
     #[test]
     fn frame_rounds_its_corners() {
