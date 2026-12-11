@@ -12,7 +12,7 @@ peelbit [OPTIONS] [CONFIG]
 | `--list` | Show the label presets and built-in pixel icons, then exit |
 | `--json` | Print the summary, warnings and errors as JSON on stdout |
 | `--print` | Send the labels to the printer after writing them. See [Printing](printing.md). |
-| `--printer DEVICE` | The printer: a Bluetooth address such as `AA:BB:CC:DD:EE:FF`, or a serial device such as `/dev/ttyACM0`. Defaults to `$PEELBIT_PRINTER`. |
+| `--printer DEVICE` | The printer: a Bluetooth address such as `AA:BB:CC:DD:EE:FF`, or a serial port such as `/dev/ttyACM0` or `COM4`. Addresses work on Linux only. Defaults to `$PEELBIT_PRINTER`. |
 | `--density N` | Print darkness, 1 to 5. Defaults to the printer's own: 2 on a D110, which takes 1 to 3. |
 | `--printer-info` | Show the printer's model, battery and firmware, then exit. Uses no label. |
 | `-h`, `--help` | Show the options |

@@ -45,7 +45,7 @@ Everything is drawn into a [Bitmap](../src/bitmap.rs): one byte per printer dot,
 | `codes.rs` | QR codes, Data Matrix codes, barcodes |
 | `bitmap.rs` | The bitmap and its drawing operations |
 | `output.rs` | Label PNGs and the preview |
-| `link.rs` | Bluetooth RFCOMM and serial connections |
+| `link.rs` | Bluetooth RFCOMM on Linux, serial ports on Unix and Windows |
 | `niimbot.rs` | Niimbot protocol and print job |
 
 The built-in presets, pixel icons and pixel font are in [assets](../assets) and compiled into the binary.

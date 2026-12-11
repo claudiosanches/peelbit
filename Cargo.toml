@@ -14,7 +14,6 @@ anyhow = "1.0.105"
 barcoders = { version = "2.0.0", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 datamatrix = "0.3.3"
-libc = "0.2.191"
 mlua = { version = "0.12.3", features = ["lua54", "vendored", "serialize"] }
 png = "0.18.1"
 qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
@@ -25,6 +24,12 @@ serde_path_to_error = "0.1.20"
 toml = "1.2.3"
 unicode-normalization = "0.1.26"
 ureq = "3.6.0"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Devices_Communication", "Win32_Foundation"] }
 
 [lints.clippy]
 missing_docs_in_private_items = "warn"

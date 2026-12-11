@@ -718,6 +718,7 @@ dependencies = [
  "toml",
  "unicode-normalization",
  "ureq",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

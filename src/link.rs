@@ -1,4 +1,5 @@
-//! Byte links to a printer: Bluetooth serial (RFCOMM) or a USB serial device.
+//! Byte links to a printer: Bluetooth serial (RFCOMM) on Linux, or a serial port,
+//! which is also how a paired Bluetooth printer shows up on macOS and Windows.
 
 use std::io::{Read, Write};
 use std::time::Duration;
@@ -18,7 +19,7 @@ const READ_TIMEOUT: Duration = Duration::from_millis(100);
 /// # Arguments
 ///
 /// * `device` - A Bluetooth address such as `AA:BB:CC:DD:EE:FF`, optionally with a
-///   `bt:` prefix, or a serial device path such as `/dev/ttyACM0`.
+///   `bt:` prefix, or a serial port such as `/dev/ttyACM0` or `COM3`.
 ///
 /// # Errors
 ///
@@ -28,10 +29,27 @@ pub fn open(device: &str) -> Result<Box<dyn Link>> {
     if let Some(addr) = parse_address(address) {
         return rfcomm(addr).with_context(|| format!("connecting to {address} over Bluetooth"));
     }
-    if device.starts_with('/') {
+    if is_serial(device) {
         return serial(device).with_context(|| format!("opening {device}"));
     }
-    bail!("{device:?} is neither a Bluetooth address nor a device path")
+    bail!("{device:?} is neither a Bluetooth address nor a serial port")
+}
+
+/// Whether a name is a serial port on this system: a device path on Unix, or a
+/// port such as `COM3` or `\\.\COM12` on Windows.
+///
+/// # Arguments
+///
+/// * `device` - The name given.
+fn is_serial(device: &str) -> bool {
+    if cfg!(windows) {
+        let name = device.strip_prefix(r"\\.\").unwrap_or(device);
+        name.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("com"))
+            && name.len() > 3
+            && name[3..].bytes().all(|b| b.is_ascii_digit())
+    } else {
+        device.starts_with('/')
+    }
 }
 
 /// Parses a Bluetooth address written as six hex bytes separated by colons.
@@ -124,12 +142,12 @@ fn rfcomm(addr: [u8; 6]) -> Result<Box<dyn Link>> {
 ///
 /// # Arguments
 ///
-/// * `path` - The device, such as `/dev/ttyACM0`.
+/// * `path` - The device, such as `/dev/ttyACM0` or `/dev/cu.D110-XXXX`.
 ///
 /// # Errors
 ///
 /// If the device cannot be opened or configured.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn serial(path: &str) -> Result<Box<dyn Link>> {
     use std::os::fd::AsRawFd;
 
@@ -155,7 +173,65 @@ fn serial(path: &str) -> Result<Box<dyn Link>> {
     Ok(Box::new(file))
 }
 
-/// Bluetooth printing is only written for Linux so far.
+/// Opens a serial port at 115200 baud, 8N1, with reads that time out.
+///
+/// # Arguments
+///
+/// * `port` - The port, such as `COM3` or `\\.\COM12`.
+///
+/// # Errors
+///
+/// If the port cannot be opened or configured.
+#[cfg(windows)]
+fn serial(port: &str) -> Result<Box<dyn Link>> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Devices::Communication::{
+        COMMTIMEOUTS, DCB, GetCommState, NOPARITY, ONESTOPBIT, SetCommState, SetCommTimeouts,
+    };
+
+    // Ports above COM9 open only by their device path.
+    let path = match port.starts_with(r"\\.\") {
+        true => port.to_string(),
+        false => format!(r"\\.\{port}"),
+    };
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
+    let handle = file.as_raw_handle();
+    // SAFETY: comm calls on a handle that `file` keeps open, with sized structs.
+    unsafe {
+        let mut dcb = DCB {
+            DCBlength: std::mem::size_of::<DCB>() as u32,
+            ..Default::default()
+        };
+        if GetCommState(handle, &mut dcb) == 0 {
+            return Err(std::io::Error::last_os_error()).context("not a serial port");
+        }
+        dcb.BaudRate = 115_200;
+        dcb.ByteSize = 8;
+        dcb.Parity = NOPARITY;
+        dcb.StopBits = ONESTOPBIT;
+        if SetCommState(handle, &dcb) == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // Return what has arrived, or wait up to READ_TIMEOUT for the first byte.
+        let timeouts = COMMTIMEOUTS {
+            ReadIntervalTimeout: u32::MAX,
+            ReadTotalTimeoutMultiplier: u32::MAX,
+            ReadTotalTimeoutConstant: READ_TIMEOUT.as_millis() as u32,
+            WriteTotalTimeoutMultiplier: 0,
+            WriteTotalTimeoutConstant: 0,
+        };
+        if SetCommTimeouts(handle, &timeouts) == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    Ok(Box::new(file))
+}
+
+/// Bluetooth addresses work on Linux only. Elsewhere the system makes a serial
+/// port for a paired printer.
 ///
 /// # Arguments
 ///
@@ -166,10 +242,12 @@ fn serial(path: &str) -> Result<Box<dyn Link>> {
 /// Always.
 #[cfg(not(target_os = "linux"))]
 fn rfcomm(_addr: [u8; 6]) -> Result<Box<dyn Link>> {
-    bail!("printing over Bluetooth is only supported on Linux")
+    bail!(
+        "Bluetooth addresses work on Linux only: pair the printer and pass the serial port the system made for it"
+    )
 }
 
-/// Serial printing is only written for Linux so far.
+/// Serial ports are supported on Unix and Windows.
 ///
 /// # Arguments
 ///
@@ -178,9 +256,9 @@ fn rfcomm(_addr: [u8; 6]) -> Result<Box<dyn Link>> {
 /// # Errors
 ///
 /// Always.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(unix, windows)))]
 fn serial(_path: &str) -> Result<Box<dyn Link>> {
-    bail!("printing over a serial device is only supported on Linux")
+    bail!("serial ports are not supported on this system")
 }
 
 #[cfg(test)]
@@ -196,6 +274,21 @@ mod tests {
         assert_eq!(parse_address("AA:BB:CC:DD:EE"), None);
         assert_eq!(parse_address("/dev/ttyACM0"), None);
         assert!(open("printer").is_err());
+    }
+
+    #[test]
+    fn serial_ports_are_recognized() {
+        assert!(!is_serial("printer"));
+        assert!(!is_serial("COMX"));
+        if cfg!(windows) {
+            assert!(is_serial("COM3"));
+            assert!(is_serial("com12"));
+            assert!(is_serial(r"\\.\COM12"));
+            assert!(!is_serial("/dev/ttyACM0"));
+        } else {
+            assert!(is_serial("/dev/ttyACM0"));
+            assert!(!is_serial("COM3"));
+        }
     }
 
     #[cfg(target_os = "linux")]

@@ -49,8 +49,8 @@ struct Cli {
     /// Send the labels to the printer after writing them.
     #[arg(long)]
     print: bool,
-    /// Printer: a Bluetooth address such as AA:BB:CC:DD:EE:FF, or a serial device
-    /// such as /dev/ttyACM0.
+    /// Printer: a Bluetooth address such as AA:BB:CC:DD:EE:FF (Linux), or a serial port
+    /// such as /dev/ttyACM0 or COM4.
     #[arg(long, env = "PEELBIT_PRINTER", value_name = "DEVICE")]
     printer: Option<String>,
     /// Print darkness. Defaults to the printer's own default: 2 on a D110, which takes 1 to 3.
