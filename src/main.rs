@@ -12,6 +12,7 @@ mod niimbot;
 mod npm;
 mod output;
 mod pixel;
+mod scan;
 mod svg;
 mod text;
 
@@ -64,6 +65,10 @@ struct Cli {
     /// Show the printer's model, battery, firmware and loaded roll, then exit.
     #[arg(long)]
     printer_info: bool,
+    /// Look for Niimbot printers nearby for about 10 seconds and show their
+    /// Bluetooth addresses, then exit. Linux only.
+    #[arg(long)]
+    scan: bool,
 }
 
 /// What a run produced, printed as text or JSON.
@@ -154,6 +159,8 @@ fn main() -> ExitCode {
         list(json)
     } else if cli.printer_info {
         printer_info(cli.printer.as_deref(), json)
+    } else if cli.scan {
+        scan(json)
     } else {
         run(cli).map(|summary| print_summary(&summary, json))
     };
@@ -502,6 +509,38 @@ fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
         format!("{paper}, {left} of {} labels left", r.total)
     });
     println!("roll      {}", show(roll));
+    Ok(())
+}
+
+/// Shows the Niimbot printers in Bluetooth range, as text or JSON.
+///
+/// # Arguments
+///
+/// * `json` - Print JSON instead of text.
+///
+/// # Errors
+///
+/// If there is no Bluetooth adapter, it is off, or this is not Linux.
+fn scan(json: bool) -> Result<()> {
+    if !json {
+        eprintln!("scanning for about 10 seconds...");
+    }
+    let found = scan::scan()?;
+    if json {
+        let mut value = serde_json::to_value(&found)?;
+        value["ok"] = true.into();
+        println!("{}", serde_json::to_string_pretty(&value)?);
+        return Ok(());
+    }
+    for p in &found.printers {
+        println!("{:<10} {}  {}", p.model, p.address, p.name);
+    }
+    if found.printers.is_empty() {
+        println!(
+            "no Niimbot printer found, and {} other device(s): check that the printer is on, close by, and not connected to a phone",
+            found.others
+        );
+    }
     Ok(())
 }
 

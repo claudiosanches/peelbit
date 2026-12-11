@@ -18,13 +18,19 @@ This is experimental. It has not been verified on a printer yet, so start with `
 
 ### Find the printer
 
-Turn the printer on and close its phone app, since the printer takes one connection at a time. Then scan:
+Turn the printer on and close its phone app, since the printer takes one connection at a time. Then, on Linux, scan:
 
 ```
-bluetoothctl --timeout 15 scan on
+peelbit --scan
 ```
 
-The printer shows up by model, such as `D110-XXXX`. Niimbot printers have two Bluetooth addresses: one for Bluetooth Low Energy, which the phone app uses, and one for classic Bluetooth, which peelbit uses. If two `D110` entries appear, try each. If connecting fails, pair first:
+It looks for about 10 seconds and lists each Niimbot printer in range by model, address and name:
+
+```
+D110       AA:BB:CC:DD:EE:FF  D110-H1234567
+```
+
+Niimbot printers have two Bluetooth addresses: one for Bluetooth Low Energy, which the phone app uses, and one for classic Bluetooth, which peelbit uses. `--scan` finds the classic one. `bluetoothctl --timeout 15 scan on` lists both, so if two `D110` entries appear there, try each. If connecting fails, pair first:
 
 ```
 bluetoothctl pair AA:BB:CC:DD:EE:FF
