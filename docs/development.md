@@ -60,9 +60,9 @@ The built-in presets, pixel icons and pixel font are in [assets](../assets) and 
 
 ## Checking a change
 
-Tests cover the layout rules, the encoders and the protocol framing. Some things need a look as well:
+Tests cover the layout rules, the encoders and the protocol framing. [tests/examples.rs](../tests/examples.rs) renders every example and fails if any differs, dot for dot, from its image in `demo/`. Some things need a look as well:
 
-- **Rendering.** Render the examples before and after a change and compare: `make examples`, copy `out/`, change, `make examples` again, then `diff -r`. Or run `make demo` and see which images in `demo/` git reports as changed.
+- **Rendering.** When the examples test fails, run `make demo`, then look at the images git reports as changed. Commit them with the change if the new output is right.
 - **Codes.** A code can render and still not scan. Decode the label PNGs with a reader such as [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp). The PNGs are transparent, so put them on white first, and enlarge them so each module is several pixels:
 
   ```python
