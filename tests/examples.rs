@@ -1,5 +1,7 @@
 //! Renders every example and compares it, dot for dot, with its preview in demo/.
 //! When a change to the output is intended, `make demo` updates the previews.
+//! An example with a CSV file of the same name renders once more with it as
+//! `--data`, and must come out the same.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -40,21 +42,32 @@ fn examples_match_their_previews() {
     let mut differ = Vec::new();
     for config in configs(root) {
         let name = config.file_stem().unwrap().to_str().unwrap().to_string();
-        let dir = out.join(&name);
-        let run = Command::new(env!("CARGO_BIN_EXE_peelbit"))
-            .arg(&config)
-            .arg("--out")
-            .arg(&dir)
-            .output()
-            .unwrap();
-        assert!(
-            run.status.success(),
-            "{}: {}",
-            config.display(),
-            String::from_utf8_lossy(&run.stderr)
-        );
-        if pixels(&dir.join("preview.png")) != pixels(&root.join(format!("demo/{name}.png"))) {
-            differ.push(name);
+        let csv = config.with_extension("csv");
+        let mut runs = vec![None];
+        if csv.is_file() {
+            runs.push(Some(csv));
+        }
+        for data in runs {
+            let dir = out.join(&name);
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_peelbit"));
+            cmd.arg(&config).arg("--out").arg(&dir);
+            if let Some(data) = &data {
+                cmd.arg("--data").arg(data);
+            }
+            let run = cmd.output().unwrap();
+            assert!(
+                run.status.success(),
+                "{}: {}",
+                config.display(),
+                String::from_utf8_lossy(&run.stderr)
+            );
+            let preview = pixels(&dir.join("preview.png"));
+            if preview != pixels(&root.join(format!("demo/{name}.png"))) {
+                differ.push(match data {
+                    Some(_) => format!("{name} with --data"),
+                    None => name.clone(),
+                });
+            }
         }
     }
     assert!(

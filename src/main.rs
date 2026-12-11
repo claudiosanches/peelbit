@@ -40,6 +40,10 @@ struct Cli {
     /// Output folder. Overrides output.dir from the config.
     #[arg(short, long)]
     out: Option<PathBuf>,
+    /// Data for a Lua config, which reads it as the global `data`: a CSV or TSV file
+    /// with a header row, as a list of rows by column name, or a JSON file.
+    #[arg(long, value_name = "FILE")]
+    data: Option<PathBuf>,
     /// List the label presets and pixel icons, then exit.
     #[arg(long)]
     list: bool,
@@ -233,7 +237,7 @@ fn run(cli: Cli) -> Result<Summary> {
         Some(path) => path,
         None => default_config()?,
     };
-    let cfg = config::load(&path)?;
+    let cfg = config::load(&path, cli.data.as_deref())?;
     let base = path.parent().unwrap_or(Path::new("")).to_path_buf();
     let label = cfg.label.resolve()?;
     let layout = Layout::new(&label, &cfg.grid)?;

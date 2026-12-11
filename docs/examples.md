@@ -36,7 +36,7 @@ Shows: a row, a QR code filling the space the table leaves, a table with lines b
 
 ## Asset tags
 
-[examples/assets.lua](../examples/assets.lua): one tag per label, with the asset's name in reverse video over a Code 128 barcode of its number.
+[examples/assets.lua](../examples/assets.lua): one tag per label, with the asset's name in reverse video over a Code 128 barcode of its number. `--data examples/assets.csv` takes the tags from a spreadsheet instead.
 
 ![Asset tags with barcodes](../demo/assets.png)
 

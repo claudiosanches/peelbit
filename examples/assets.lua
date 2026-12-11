@@ -1,8 +1,10 @@
 -- Asset tags: a reverse-video name over a Code 128 barcode with its number,
 -- one tag per 40 x 12 mm label so the barcode gets 2 dots per module.
 -- Run: peelbit examples/assets.lua
+-- Or take the tags from a spreadsheet with name and id columns:
+--   peelbit examples/assets.lua --data examples/assets.csv
 
-local assets = {
+local assets = data or {
   { name = "LAPTOP", id = "PB-0001" },
   { name = "MONITOR", id = "PB-0002" },
   { name = "DOCK", id = "PB-0003" },

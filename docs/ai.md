@@ -5,7 +5,7 @@ peelbit is built so an AI assistant can make labels on its own: it writes a conf
 ## The loop
 
 1. Read the [config reference](config.md). It is the whole schema, with the layout rules and sizes in millimeters and dots.
-2. Write the config to a file. TOML suits most labels. Lua suits items that follow a pattern, such as numbered tags. A Lua config cannot run commands or open files, so a script an assistant wrote can only describe labels.
+2. Write the config to a file. TOML suits most labels. Lua suits items that follow a pattern, such as numbered tags. A Lua config cannot run commands or open files, so a script an assistant wrote can only describe labels. Rows from a spreadsheet go in with `--data`.
 3. Run `peelbit label.toml --json -o out/NAME`.
 4. If `ok` is false, read `error`. It names the field, as in `items[2].row[0].barcode`. Fix it and run again.
 5. If an item has `fits: false`, or `warnings` is not empty, change the config and run again. [Errors and warnings](cli.md#errors-and-warnings) says what each warning needs.

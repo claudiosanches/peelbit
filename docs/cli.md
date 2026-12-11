@@ -9,6 +9,7 @@ peelbit [OPTIONS] [CONFIG]
 | Option | |
 | --- | --- |
 | `-o`, `--out DIR` | Output folder. Overrides `output.dir` from the config. |
+| `--data FILE` | Data for a Lua config: a CSV or TSV file with a header row, or a JSON file. The script reads it as the global `data`. See [Data files](config.md#data-files). |
 | `--list` | Show the label presets and built-in pixel icons, then exit |
 | `--json` | Print the summary, warnings and errors as JSON on stdout |
 | `--print` | Send the labels to the printer after writing them. See [Printing](printing.md). |
@@ -23,6 +24,7 @@ peelbit examples/keyboard.toml         # render a config into out/
 peelbit label.toml -o ~/labels/hdmi    # render into another folder
 peelbit --list                         # presets and pixel icon names
 peelbit label.toml --json              # machine-readable result
+peelbit tags.lua --data tags.csv       # one label per spreadsheet row
 peelbit label.toml --print             # render, then print
 ```
 

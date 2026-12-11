@@ -798,19 +798,25 @@ fn one() -> usize {
 /// # Arguments
 ///
 /// * `path` - The config file.
+/// * `data` - A data file for a Lua script, which reads it as the global `data`.
 ///
 /// # Errors
 ///
-/// If the file cannot be read, the script fails, the result does not match the
-/// schema, or it lists no items.
-pub fn load(path: &Path) -> Result<Config> {
+/// If a file cannot be read, data is given for a TOML config, the script fails,
+/// the result does not match the schema, or it lists no items.
+pub fn load(path: &Path, data: Option<&Path>) -> Result<Config> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let cfg: Config = if path
+    let is_lua = path
         .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("lua"))
-    {
-        from_lua(&text, path)
+        .is_some_and(|e| e.eq_ignore_ascii_case("lua"));
+    let data = match data {
+        Some(_) if !is_lua => bail!("--data works with Lua configs only"),
+        Some(file) => Some(read_data(file).with_context(|| format!("reading {}", file.display()))?),
+        None => None,
+    };
+    let cfg: Config = if is_lua {
+        from_lua(&text, path, data.as_ref())
     } else {
         toml::from_str(&text).map_err(Into::into)
     }
@@ -823,6 +829,44 @@ pub fn load(path: &Path) -> Result<Config> {
             .with_context(|| format!("in {}", path.display()))?;
     }
     Ok(cfg)
+}
+
+/// Reads a data file: CSV or TSV with a header row, as a list of rows that map
+/// each column name to its text, or JSON as it is.
+///
+/// # Arguments
+///
+/// * `path` - The file, ending in .csv, .tsv or .json.
+///
+/// # Errors
+///
+/// If the file cannot be read or parsed, or has another extension.
+pub fn read_data(path: &Path) -> Result<serde_json::Value> {
+    use serde_json::{Map, Value};
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let delimiter = match ext.as_str() {
+        "json" => return Ok(serde_json::from_slice(&std::fs::read(path)?)?),
+        "csv" => b',',
+        "tsv" => b'\t',
+        _ => bail!("data must be a .csv, .tsv or .json file"),
+    };
+    let mut reader = csv::ReaderBuilder::new()
+        .delimiter(delimiter)
+        .from_path(path)?;
+    let header = reader.headers()?.clone();
+    let mut rows = Vec::new();
+    for record in reader.records() {
+        let row: Map<String, Value> = header
+            .iter()
+            .zip(record?.iter())
+            .map(|(name, cell)| (name.to_string(), Value::String(cell.to_string())))
+            .collect();
+        rows.push(Value::Object(row));
+    }
+    Ok(Value::Array(rows))
 }
 
 /// Most memory a Lua config may use.
@@ -882,13 +926,23 @@ fn sandbox(time: std::time::Duration) -> mlua::Result<mlua::Lua> {
 ///
 /// * `source` - The script.
 /// * `path` - Its file, for error messages.
+/// * `data` - What the script reads as the global `data`, if anything.
 ///
 /// # Errors
 ///
 /// If the script fails or does not return a table matching the schema.
-fn from_lua(source: &str, path: &Path) -> Result<Config> {
-    use mlua::{Value, chunk::ChunkMode};
+fn from_lua(source: &str, path: &Path, data: Option<&serde_json::Value>) -> Result<Config> {
+    use mlua::{LuaSerdeExt, Value, chunk::ChunkMode, serde::SerializeOptions};
     let lua = sandbox(LUA_TIME).map_err(|e| anyhow!("{e}"))?;
+    if let Some(data) = data {
+        // JSON null becomes nil, so `row.field or default` works.
+        let options = SerializeOptions::new()
+            .serialize_none_to_null(false)
+            .serialize_unit_to_null(false);
+        lua.to_value_with(data, options)
+            .and_then(|v| lua.globals().raw_set("data", v))
+            .map_err(|e| anyhow!("data: {e}"))?;
+    }
     let value: Value = lua
         .load(source)
         .set_name(format!("@{}", path.display()))
@@ -956,6 +1010,7 @@ mod tests {
         let lua_cfg = from_lua(
             "return { label = 'niimbot-d110-30x12', items = { 'a', { text = 'B' } }, grid = { columns = 2 } }",
             Path::new("test.lua"),
+            None,
         )
         .unwrap();
         assert_eq!(lua_cfg.items, toml_cfg.items);
@@ -997,6 +1052,7 @@ mod tests {
         let err = from_lua(
             "return { label = 'x', items = { { column = { { barcode = 123 } } } } }",
             Path::new("test.lua"),
+            None,
         )
         .unwrap_err();
         assert!(
@@ -1007,8 +1063,8 @@ mod tests {
 
     #[test]
     fn lua_must_return_a_table() {
-        assert!(from_lua("return 1", Path::new("test.lua")).is_err());
-        assert!(from_lua("error('boom')", Path::new("test.lua")).is_err());
+        assert!(from_lua("return 1", Path::new("test.lua"), None).is_err());
+        assert!(from_lua("error('boom')", Path::new("test.lua"), None).is_err());
     }
 
     #[test]
@@ -1021,10 +1077,10 @@ mod tests {
             "loadfile('x.lua')",
             "load('return 1')",
         ] {
-            let err = from_lua(script, Path::new("test.lua")).unwrap_err();
+            let err = from_lua(script, Path::new("test.lua"), None).unwrap_err();
             assert!(err.to_string().contains("nil"), "{script}: {err}");
         }
-        assert!(from_lua("\x1bLua", Path::new("test.lua")).is_err());
+        assert!(from_lua("\x1bLua", Path::new("test.lua"), None).is_err());
     }
 
     #[test]
@@ -1046,8 +1102,40 @@ mod tests {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|e| e == "toml" || e == "lua") {
-                load(&path).unwrap().label.resolve().unwrap();
+                load(&path, None).unwrap().label.resolve().unwrap();
             }
         }
+    }
+
+    #[test]
+    fn lua_reads_data_files() {
+        let dir = std::env::temp_dir().join(format!("peelbit-data-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = "local items = {}\n\
+            for _, row in ipairs(data) do items[#items + 1] = { text = row.name .. (row.n or '') } end\n\
+            return { label = 'niimbot-d110-40x12', items = items }";
+        let lua = dir.join("tags.lua");
+        std::fs::write(&lua, script).unwrap();
+        let texts = |file: &str, body: &str| {
+            let path = dir.join(file);
+            std::fs::write(&path, body).unwrap();
+            let cfg = load(&lua, Some(&path)).unwrap();
+            cfg.items
+                .iter()
+                .map(|i| i.spec().text.clone().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            texts("a.csv", "\u{feff}name,n\n\"A, B\",1\nC,\n"),
+            ["A, B1", "C"]
+        );
+        assert_eq!(texts("a.tsv", "name\tn\nD\t2\n"), ["D2"]);
+        assert_eq!(texts("a.json", r#"[{"name": "E", "n": null}]"#), ["E"]);
+        let toml = dir.join("tags.toml");
+        std::fs::write(&toml, "label = 'x'\nitems = ['a']\n").unwrap();
+        let err = load(&toml, Some(&dir.join("a.csv"))).unwrap_err();
+        assert!(err.to_string().contains("Lua configs only"));
+        assert!(load(&lua, Some(&dir.join("a.txt"))).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

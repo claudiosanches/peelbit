@@ -13,6 +13,7 @@ categories = ["command-line-utilities", "multimedia::images"]
 anyhow = "1.0.105"
 barcoders = { version = "2.0.0", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
+csv = "1.4.0"
 datamatrix = "0.3.3"
 mlua = { version = "0.12.3", features = ["lua54", "vendored", "serialize"] }
 png = "0.18.1"

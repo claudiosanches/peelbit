@@ -285,6 +285,31 @@ return {
 
 Lua 5.4 is built in, with the `string`, `table`, `math`, `utf8` and `coroutine` libraries. A script cannot run commands, open files or load other code: `os`, `io`, `require`, `dofile`, `loadfile` and `load` are not there. It may use 64 MB of memory and run for 10 seconds. `print` writes to stderr. The script must return a table. Values must have the right type: `barcode = 123` is an error, `barcode = "123"` is not. Errors name the field with its path, as in `items[2].row[0].barcode`, counting from 0. Paths in the config, such as `image` or `pixel_file`, are relative to the script.
 
+### Data files
+
+A script cannot open files, so rows from a spreadsheet come in with `--data`. A CSV or TSV file with a header row becomes the global `data`: a list of rows, each a table from column name to the cell's text. A JSON file becomes `data` as it is, with `null` as `nil`. Without `--data`, `data` is `nil`.
+
+```
+name,id
+LAPTOP,PB-0001
+MONITOR,PB-0002
+```
+
+```lua
+local items = {}
+for _, row in ipairs(data) do
+  items[#items + 1] = { column = { { text = row.name }, { barcode = row.id } } }
+end
+
+return { label = "niimbot-d110-40x12", items = items }
+```
+
+```
+peelbit tags.lua --data tags.csv
+```
+
+Cells are text, so a number column needs `tonumber(row.count)` for arithmetic. [examples/assets.lua](../examples/assets.lua) uses `data or { ... }` to fall back to its own list.
+
 ## Errors
 
 peelbit stops at the first error and names the block, as in `items[0].column[1]`, counting from 0:
