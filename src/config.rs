@@ -787,6 +787,57 @@ pub fn load(path: &Path) -> Result<Config> {
     Ok(cfg)
 }
 
+/// Most memory a Lua config may use.
+const LUA_MEMORY: usize = 64 << 20;
+
+/// Longest a Lua config may run.
+const LUA_TIME: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Builds a Lua state that can compute but cannot reach the system: no `os`, `io`
+/// or `package`, no loading other files or code, and limits on memory and time.
+///
+/// # Arguments
+///
+/// * `time` - How long scripts in it may run.
+///
+/// # Errors
+///
+/// If the state cannot be set up.
+fn sandbox(time: std::time::Duration) -> mlua::Result<mlua::Lua> {
+    use mlua::{HookTriggers, Lua, LuaOptions, StdLib, VmState};
+    let libs = StdLib::STRING | StdLib::TABLE | StdLib::MATH | StdLib::UTF8 | StdLib::COROUTINE;
+    let lua = Lua::new_with(libs, LuaOptions::default())?;
+    let globals = lua.globals();
+    for name in ["dofile", "loadfile", "load"] {
+        globals.raw_set(name, mlua::Nil)?;
+    }
+    // print goes to stderr, so it cannot break --json on stdout.
+    let print = lua.create_function(|_, args: mlua::Variadic<mlua::Value>| {
+        let parts: Vec<String> = args
+            .iter()
+            .map(|v| v.to_string().unwrap_or_else(|_| v.type_name().into()))
+            .collect();
+        eprintln!("{}", parts.join("\t"));
+        Ok(())
+    })?;
+    globals.raw_set("print", print)?;
+    lua.set_memory_limit(LUA_MEMORY)?;
+    let start = std::time::Instant::now();
+    lua.set_global_hook(
+        HookTriggers::new().every_nth_instruction(10_000),
+        move |_, _| {
+            if start.elapsed() > time {
+                return Err(mlua::Error::runtime(format!(
+                    "the script ran longer than {} seconds",
+                    time.as_secs_f64()
+                )));
+            }
+            Ok(VmState::Continue)
+        },
+    )?;
+    Ok(lua)
+}
+
 /// Runs a Lua config and reads the table it returns.
 ///
 /// # Arguments
@@ -798,11 +849,12 @@ pub fn load(path: &Path) -> Result<Config> {
 ///
 /// If the script fails or does not return a table matching the schema.
 fn from_lua(source: &str, path: &Path) -> Result<Config> {
-    use mlua::{Lua, Value};
-    let lua = Lua::new();
+    use mlua::{Value, chunk::ChunkMode};
+    let lua = sandbox(LUA_TIME).map_err(|e| anyhow!("{e}"))?;
     let value: Value = lua
         .load(source)
         .set_name(format!("@{}", path.display()))
+        .set_mode(ChunkMode::Text)
         .eval()
         .map_err(|e| anyhow!("{e}"))?;
     if !value.is_table() {
@@ -919,6 +971,35 @@ mod tests {
     fn lua_must_return_a_table() {
         assert!(from_lua("return 1", Path::new("test.lua")).is_err());
         assert!(from_lua("error('boom')", Path::new("test.lua")).is_err());
+    }
+
+    #[test]
+    fn lua_cannot_reach_the_system() {
+        for script in [
+            "os.execute('true')",
+            "io.open('x', 'w')",
+            "require('os')",
+            "dofile('x.lua')",
+            "loadfile('x.lua')",
+            "load('return 1')",
+        ] {
+            let err = from_lua(script, Path::new("test.lua")).unwrap_err();
+            assert!(err.to_string().contains("nil"), "{script}: {err}");
+        }
+        assert!(from_lua("\x1bLua", Path::new("test.lua")).is_err());
+    }
+
+    #[test]
+    fn lua_has_limits() {
+        let lua = sandbox(std::time::Duration::from_millis(50)).unwrap();
+        let err = lua.load("while true do end").exec().unwrap_err();
+        assert!(err.to_string().contains("ran longer"), "{err}");
+        let lua = sandbox(LUA_TIME).unwrap();
+        let err = lua
+            .load("local t = {} for i = 1, 1e9 do t[i] = i end")
+            .exec()
+            .unwrap_err();
+        assert!(err.to_string().contains("memory"), "{err}");
     }
 
     #[test]

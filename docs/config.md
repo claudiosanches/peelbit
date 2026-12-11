@@ -277,7 +277,7 @@ return {
 }
 ```
 
-Lua 5.4 is built in, with its standard library. The script must return a table. Values must have the right type: `barcode = 123` is an error, `barcode = "123"` is not. Errors name the field with its path, as in `items[2].row[0].barcode`, counting from 0. Paths in the config, such as `image` or `pixel_file`, are relative to the script.
+Lua 5.4 is built in, with the `string`, `table`, `math`, `utf8` and `coroutine` libraries. A script cannot run commands, open files or load other code: `os`, `io`, `require`, `dofile`, `loadfile` and `load` are not there. It may use 64 MB of memory and run for 10 seconds. `print` writes to stderr. The script must return a table. Values must have the right type: `barcode = 123` is an error, `barcode = "123"` is not. Errors name the field with its path, as in `items[2].row[0].barcode`, counting from 0. Paths in the config, such as `image` or `pixel_file`, are relative to the script.
 
 ## Errors
 
