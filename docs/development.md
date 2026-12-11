@@ -40,7 +40,8 @@ Everything is drawn into a [Bitmap](../src/bitmap.rs): one byte per printer dot,
 | `block.rs` | Block tree layout: rows, columns, borders, reverse video, tables, lines |
 | `text.rs` | Pixel and outline fonts, accent composition |
 | `pixel.rs` | Text grid parsing for pixel icons and fonts |
-| `icons.rs`, `svg.rs` | Icon sources, download cache, SVG rendering |
+| `icons.rs`, `svg.rs` | Icon sources, SVG rendering, suggestions for unknown icon names |
+| `npm.rs` | Pinned npm packages for icon sets: download, SHA-512 check, cache, tarball reading |
 | `image.rs` | PNG loading, resampling, dithering |
 | `codes.rs` | QR codes, Data Matrix codes, barcodes |
 | `bitmap.rs` | The bitmap and its drawing operations |
@@ -91,6 +92,7 @@ Pushing a tag such as `v0.1.0` runs [release.yml](../.github/workflows/release.y
 - **A preset:** add a table to [assets/presets.toml](../assets/presets.toml), and a row to the presets table in [config.md](config.md#label).
 - **A pixel icon:** add a grid to [assets/pixel-icons.toml](../assets/pixel-icons.toml). Name it after the Material Symbols icon it stands for, so switching `icons.source` keeps configs working. Keep it at 9 pixels or less, which a test checks.
 - **A pixel font glyph:** see [Pixel icons and fonts](pixel-art.md#fonts).
+- **A newer icon package:** change the version in `PACKAGES` in `npm.rs`, and its `sha512` to the hex of the `dist.integrity` that `https://registry.npmjs.org/NAME/VERSION` lists. Render the examples to check nothing moved.
 - **A barcode type:** add it to `Symbology` in `config.rs`, with its name and the data it accepts, then to `encode` in `codes.rs`. Check it decodes, and add it to the table in [config.md](config.md#barcodes).
 - **A block field:** add it to `Spec`, give it a rule in `Block::validate`, use it in `block.rs`, and document it in the block fields table.
 - **A printer:** the protocol is documented by the [NiimBlue project](https://printers.niim.blue/interfacing/proto/). Models differ in their print sequence and image packets, which live in `Printer::print` and `send_row`.

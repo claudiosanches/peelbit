@@ -9,6 +9,7 @@ mod image;
 mod layout;
 mod link;
 mod niimbot;
+mod npm;
 mod output;
 mod pixel;
 mod svg;

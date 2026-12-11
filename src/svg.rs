@@ -1,17 +1,14 @@
-//! SVG icons: Material Symbols and Phosphor from jsDelivr, or local files.
+//! SVG icons: Material Symbols and Phosphor from npm, or local files.
 
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{ImageHrefResolver, Options, Resolvers, Tree};
 
 use crate::bitmap::Bitmap;
+use crate::npm::{self, Package};
 
-/// Version of the `@material-symbols/svg-*` npm packages to download from.
-const MATERIAL_VERSION: &str = "0.50.0";
-/// Version of the `@phosphor-icons/core` npm package to download from.
-const PHOSPHOR_VERSION: &str = "2.1.1";
 /// Weights published by Phosphor.
 const PHOSPHOR_WEIGHTS: [&str; 6] = ["thin", "light", "regular", "bold", "fill", "duotone"];
 
@@ -91,35 +88,33 @@ impl Remote {
         }
     }
 
-    /// Returns the download URL of an icon.
-    ///
-    /// # Arguments
-    ///
-    /// * `name` - Icon name in the set.
-    fn url(&self, name: &str) -> String {
-        match self {
+    /// Returns the npm package of the set, the folder its icons are in, and the
+    /// suffix of their file names.
+    fn place(&self) -> (&'static Package, String, String) {
+        let (package, dir, suffix) = match self {
             Remote::Material {
                 style,
                 weight,
                 filled,
-            } => format!(
-                "https://cdn.jsdelivr.net/npm/@material-symbols/svg-{weight}@{MATERIAL_VERSION}/{style}/{name}{}.svg",
-                if *filled { "-fill" } else { "" }
+            } => (
+                format!("@material-symbols/svg-{weight}"),
+                style.clone(),
+                if *filled { "-fill" } else { "" }.to_string(),
             ),
-            Remote::Phosphor { weight } => {
-                let suffix = if weight == "regular" {
-                    String::new()
-                } else {
-                    format!("-{weight}")
-                };
-                format!(
-                    "https://cdn.jsdelivr.net/npm/@phosphor-icons/core@{PHOSPHOR_VERSION}/assets/{weight}/{name}{suffix}.svg"
-                )
-            }
-        }
+            Remote::Phosphor { weight } => (
+                "@phosphor-icons/core".to_string(),
+                format!("assets/{weight}"),
+                match weight.as_str() {
+                    "regular" => String::new(),
+                    w => format!("-{w}"),
+                },
+            ),
+        };
+        let package = npm::package(&package).expect("every set's package is pinned");
+        (package, dir, suffix)
     }
 
-    /// Reads an icon from the cache, downloading it first if needed.
+    /// Reads an icon from the set's npm package, downloading the package on first use.
     ///
     /// # Arguments
     ///
@@ -136,21 +131,70 @@ impl Remote {
         {
             bail!("{name:?} is not a valid icon name");
         }
-        let cached = cache_dir()?.join(self.key()).join(format!("{name}.svg"));
-        if let Ok(data) = std::fs::read(&cached) {
+        let cache = cache_dir()?;
+        let (package, dir, suffix) = self.place();
+        if let Some(data) = package.read(&format!("{dir}/{name}{suffix}.svg"), &cache)? {
             return Ok(data);
         }
-        let data = match ureq::get(&self.url(name)).call() {
-            Ok(mut res) => res.body_mut().read_to_vec()?,
-            Err(ureq::Error::StatusCode(code)) => {
-                bail!("{name}: not found in {} (HTTP {code})", self.key())
-            }
-            Err(e) => return Err(e).with_context(|| format!("downloading {name}")),
-        };
-        std::fs::create_dir_all(cached.parent().unwrap())?;
-        std::fs::write(&cached, &data)?;
-        Ok(data)
+        let names: Vec<String> = package
+            .list(&dir, &cache)?
+            .iter()
+            .filter_map(|file| file.strip_suffix(".svg")?.strip_suffix(suffix.as_str()))
+            .filter(|n| !suffix.is_empty() || !n.ends_with("-fill"))
+            .map(str::to_string)
+            .collect();
+        let close = similar(name, &names);
+        match close.is_empty() {
+            true => bail!("{name}: not in {}", self.key()),
+            false => bail!("{name}: not in {}, try {}", self.key(), close.join(", ")),
+        }
     }
+}
+
+/// Returns up to five names close to a misspelled one: those that contain it,
+/// then those a few edits away, closest first.
+///
+/// # Arguments
+///
+/// * `name` - The name given.
+/// * `names` - The names that exist.
+fn similar(name: &str, names: &[String]) -> Vec<String> {
+    let limit = (name.len() / 3).max(2);
+    let mut close: Vec<(bool, usize, &String)> = names
+        .iter()
+        .map(|n| (!n.contains(name), edits(name, n), n))
+        .filter(|(apart, d, _)| !apart || *d <= limit)
+        .collect();
+    close.sort();
+    close
+        .into_iter()
+        .take(5)
+        .map(|(_, _, n)| n.clone())
+        .collect()
+}
+
+/// Counts the single-character insertions, deletions and substitutions that turn
+/// one string into another.
+///
+/// # Arguments
+///
+/// * `a` - One string.
+/// * `b` - The other.
+fn edits(a: &str, b: &str) -> usize {
+    let b = b.as_bytes();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.bytes().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let next = (row[j + 1] + 1)
+                .min(row[j] + 1)
+                .min(diag + usize::from(ca != cb));
+            diag = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    row[b.len()]
 }
 
 /// Returns the folder for downloaded icons: `$XDG_CACHE_HOME/peelbit`, else
@@ -276,14 +320,39 @@ mod tests {
     }
 
     #[test]
-    fn urls_match_the_cdn_layout() {
-        let m = Remote::new("material-rounded", None, true).unwrap();
-        assert!(
-            m.url("mic_off")
-                .ends_with("/svg-700@0.50.0/rounded/mic_off-fill.svg")
+    fn sets_match_their_package_layout() {
+        let place = |source, weight, filled| {
+            let (package, dir, suffix) = Remote::new(source, weight, filled).unwrap().place();
+            (package.name, dir, suffix)
+        };
+        assert_eq!(
+            place("material-rounded", None, true),
+            (
+                "@material-symbols/svg-700",
+                "rounded".into(),
+                "-fill".into()
+            )
         );
-        let p = Remote::new("phosphor", Some("regular"), true).unwrap();
-        assert!(p.url("play").ends_with("/assets/regular/play.svg"));
+        assert_eq!(
+            place("material-sharp", Some("100"), false),
+            ("@material-symbols/svg-100", "sharp".into(), "".into())
+        );
+        assert_eq!(
+            place("phosphor", Some("regular"), true),
+            ("@phosphor-icons/core", "assets/regular".into(), "".into())
+        );
+        assert_eq!(place("phosphor", None, true).2, "-fill");
         assert!(Remote::new("material-rounded", Some("750"), true).is_err());
+    }
+
+    #[test]
+    fn misspelled_names_get_suggestions() {
+        let names: Vec<String> = ["home", "house", "lightbulb", "light_mode", "mic", "bolt"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(similar("hone", &names), ["home", "house"]);
+        assert_eq!(similar("bulb", &names), ["lightbulb", "bolt"]);
+        assert!(similar("zzzzzzzz", &names).is_empty());
+        assert_eq!(edits("kitten", "sitting"), 3);
     }
 }

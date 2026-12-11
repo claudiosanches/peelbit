@@ -15,6 +15,7 @@ barcoders = { version = "2.0.0", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 csv = "1.4.0"
 datamatrix = "0.3.3"
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 mlua = { version = "0.12.3", features = ["lua54", "vendored", "serialize"] }
 png = "0.18.1"
 qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
@@ -22,6 +23,7 @@ resvg = { version = "0.51.0", default-features = false, features = ["text", "sys
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_path_to_error = "0.1.20"
+sha2 = "0.11.3"
 toml = "1.2.3"
 unicode-normalization = "0.1.26"
 ureq = "3.6.0"

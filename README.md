@@ -70,4 +70,4 @@ Print `out/label-1.png` from the printer's app at the label's exact size, or use
 
 The code, the pixel icons and the pixel font are MIT licensed, see [LICENSE](LICENSE).
 
-Material Symbols (Apache 2.0) and Phosphor Icons (MIT) are downloaded when used and are not part of this repository.
+Material Symbols (Apache 2.0) and Phosphor Icons (MIT) are downloaded from the npm registry when used, checked against pinned checksums, and are not part of this repository.

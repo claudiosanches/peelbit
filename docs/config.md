@@ -221,7 +221,9 @@ Sources:
 - `material-rounded`, `material-sharp`, `material-outlined`: [Material Symbols](https://fonts.google.com/icons), by the name shown there, such as `home` or `volume_up`.
 - `phosphor`: [Phosphor Icons](https://phosphoricons.com), such as `house`.
 
-One icon can use another set with a prefix, as in `material-rounded:home`. `weight` and `filled` apply to the default set only, so a prefixed icon gets its set's defaults. A name ending in `.svg` is a file. Material and Phosphor icons are downloaded from jsDelivr on first use and cached in `~/.cache/peelbit`, `%LOCALAPPDATA%\peelbit` on Windows, or `$XDG_CACHE_HOME/peelbit` when that is set, so later runs work offline.
+One icon can use another set with a prefix, as in `material-rounded:home`. `weight` and `filled` apply to the default set only, so a prefixed icon gets its set's defaults. A name ending in `.svg` is a file. A name that is not in the set is an error that suggests close names, as in `bulb: not in material-rounded-700-fill, try lightbulb, ...`.
+
+The first icon from a Material weight or from Phosphor downloads that set's npm package from the npm registry, 1.5 to 2.5 MB, and checks it against the SHA-512 pinned in peelbit, so a changed or corrupted package is an error. The package is kept in `~/.cache/peelbit`, `%LOCALAPPDATA%\peelbit` on Windows, or `$XDG_CACHE_HOME/peelbit` when that is set, so every icon in that set works offline from then on. Folders there from peelbit versions before this, such as `material-rounded-700`, are no longer used and can be deleted.
 
 All pixel icons drawn at one size share a whole number of dots per pixel, set by the largest of them, so they line up. SVG icons scale to fill the icon box.
 
