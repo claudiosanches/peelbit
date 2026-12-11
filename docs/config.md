@@ -43,7 +43,7 @@ A preset name, or a table:
 | `print_width_mm` | number | from preset | Print head width. peelbit warns when the label's short side, inside the margins, is wider than it. `--print` lays labels across it. |
 | `paper` | string | from preset, else `gaps` | Kind of roll: `gaps`, `transparent`, `black`, `black-mark-gap`, `continuous` or `heat-shrink-tube`. `--print` tells the printer, which uses it to find where each label starts. The D110 takes `gaps` and `transparent`. |
 
-`peelbit --list` shows the presets. They are defined in [assets/presets.toml](../assets/presets.toml):
+`peelbit --list` shows the presets. They are defined in [assets/presets.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/presets.toml):
 
 | Preset | Size | dpi |
 | --- | --- | --- |
@@ -119,7 +119,7 @@ The item gets its whole cell, and the result is centered in it. A block that end
 
 ### Examples
 
-A Wi-Fi label, from [examples/wifi.toml](../examples/wifi.toml):
+A Wi-Fi label, from [examples/wifi.toml](https://github.com/claudiosanches/peelbit/blob/main/examples/wifi.toml):
 
 ```toml
 [[items]]
@@ -129,7 +129,7 @@ row = [
 ]
 ```
 
-An asset tag with a reverse-video header, as in [examples/assets.lua](../examples/assets.lua):
+An asset tag with a reverse-video header, as in [examples/assets.lua](https://github.com/claudiosanches/peelbit/blob/main/examples/assets.lua):
 
 ```toml
 [[items]]
@@ -236,7 +236,7 @@ The run prints the cell size, which is the size of each piece once cut.
 
 Sources:
 
-- `pixel`: built-in pixel art in [assets/pixel-icons.toml](../assets/pixel-icons.toml), drawn as text grids where `#` prints. Every pixel becomes the same whole number of dots, so icons stay sharp. `peelbit --list` names them. The names match Material Symbols, so switching `source` keeps the items working.
+- `pixel`: built-in pixel art in [assets/pixel-icons.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/pixel-icons.toml), drawn as text grids where `#` prints. Every pixel becomes the same whole number of dots, so icons stay sharp. `peelbit --list` names them. The names match Material Symbols, so switching `source` keeps the items working.
 - `material-rounded`, `material-sharp`, `material-outlined`: [Material Symbols](https://fonts.google.com/icons), by the name shown there, such as `home` or `volume_up`.
 - `phosphor`: [Phosphor Icons](https://phosphoricons.com), such as `house`.
 
@@ -255,7 +255,7 @@ All pixel icons drawn at one size share a whole number of dots per pixel, set by
 | `position` | `below`, `right` | `below` | Where captions go |
 | `spacing_mm` | number | `0.5` | Space between a caption and its icon, QR code or barcode |
 
-The pixel font is 5 x 7 with 2 rows of descenders, in [assets/pixel-font.toml](../assets/pixel-font.toml). It prints a whole number of dots per pixel and rounds the size down to fit. At 203 dpi:
+The pixel font is 5 x 7 with 2 rows of descenders, in [assets/pixel-font.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/pixel-font.toml). It prints a whole number of dots per pixel and rounds the size down to fit. At 203 dpi:
 
 | `size_mm` | Dots per pixel | Capital height |
 | --- | --- | --- |
@@ -329,7 +329,7 @@ return { label = "niimbot-d110-40x12", items = items }
 peelbit tags.lua --data tags.csv
 ```
 
-Cells are text, so a number column needs `tonumber(row.count)` for arithmetic. [examples/assets.lua](../examples/assets.lua) uses `data or { ... }` to fall back to its own list.
+Cells are text, so a number column needs `tonumber(row.count)` for arithmetic. [examples/assets.lua](https://github.com/claudiosanches/peelbit/blob/main/examples/assets.lua) uses `data or { ... }` to fall back to its own list.
 
 ## Errors
 

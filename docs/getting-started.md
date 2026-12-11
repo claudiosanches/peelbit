@@ -89,7 +89,7 @@ position = "right"
 
 Run it again and the warning is gone. Each item is also written alone to `out/items/`, as `hdmi-1.png`, `volume_up-speakers.png` and so on, to place by hand in the printer's app.
 
-[examples/cables.toml](../examples/cables.toml) is this label with a little more space beside the icon.
+[examples/cables.toml](https://github.com/claudiosanches/peelbit/blob/main/examples/cables.toml) is this label with a little more space beside the icon.
 
 ## Codes and layout
 

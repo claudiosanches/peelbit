@@ -21,7 +21,7 @@ Things that help:
 
 ## A skill
 
-A skill is a set of instructions an assistant loads when a task calls for it. peelbit carries one, in [assets/skill.md](../assets/skill.md): the steps above, the whole config schema in short, the JSON output, every warning and what it needs, and how to print, in one file. The assistant needs no copy of this repository and nothing from the internet to use it, and a test renders every config in it, so it stays true to the binary.
+A skill is a set of instructions an assistant loads when a task calls for it. peelbit carries one, in [assets/skill.md](https://github.com/claudiosanches/peelbit/blob/main/assets/skill.md): the steps above, the whole config schema in short, the JSON output, every warning and what it needs, and how to print, in one file. The assistant needs no copy of this repository and nothing from the internet to use it, and a test renders every config in it, so it stays true to the binary.
 
 For Claude Code, from this repository:
 
