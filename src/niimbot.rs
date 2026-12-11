@@ -216,6 +216,15 @@ pub struct Roll {
     pub serial: String,
 }
 
+/// A print job that failed.
+#[derive(Debug)]
+pub struct Stopped {
+    /// Labels the printer reported done before the failure.
+    pub printed: usize,
+    /// What went wrong.
+    pub error: anyhow::Error,
+}
+
 impl Roll {
     /// Reads the tag data the printer sends: an 8 byte id, the barcode and serial
     /// as length-prefixed strings, the label counts and the kind of roll.
@@ -444,14 +453,43 @@ impl Printer {
     ///
     /// # Errors
     ///
-    /// If the printer refuses a step, reports an error, or stops answering.
+    /// If the printer refuses a step, reports an error, or stops answering. The error
+    /// counts the pages printed before it.
     pub fn print(
         &mut self,
         task: Task,
         paper: Paper,
         pages: &[Bitmap],
         density: u8,
+        progress: impl FnMut(usize),
+    ) -> std::result::Result<(), Stopped> {
+        let mut printed = 0;
+        self.job(task, paper, pages, density, progress, &mut printed)
+            .map_err(|error| Stopped { printed, error })
+    }
+
+    /// Runs a print job for `print`.
+    ///
+    /// # Arguments
+    ///
+    /// * `task` - How this printer runs a job.
+    /// * `paper` - The kind of label roll loaded.
+    /// * `pages` - Pages already turned to the print head.
+    /// * `density` - Darkness, within the model's range.
+    /// * `progress` - Called with the page number before each page is sent.
+    /// * `printed` - Set to the pages the printer has reported done.
+    ///
+    /// # Errors
+    ///
+    /// If the printer refuses a step, reports an error, or stops answering.
+    fn job(
+        &mut self,
+        task: Task,
+        paper: Paper,
+        pages: &[Bitmap],
+        density: u8,
         mut progress: impl FnMut(usize),
+        printed: &mut usize,
     ) -> Result<()> {
         let total =
             u16::try_from(pages.len()).map_err(|_| anyhow!("too many labels for one job"))?;
@@ -487,10 +525,12 @@ impl Printer {
             self.step("to end the page", 0xe3, &[1], 0xe4)?;
             if task == Task::D110 {
                 self.wait_printed(i + 1)?;
+                *printed = i + 1;
             }
         }
         if task == Task::B1 {
             self.wait_printed(pages.len())?;
+            *printed = pages.len();
         }
         let deadline = Instant::now() + PAGE_TIMEOUT;
         while self.request(0xf3, &[1], 0xf4)?.first() != Some(&1) {
@@ -753,6 +793,8 @@ mod tests {
         pages: u16,
         /// What the roll tag request answers.
         tag: Vec<u8>,
+        /// Page whose status reports an error, or 0 for none.
+        jam: u16,
     }
 
     impl std::io::Write for Fake {
@@ -769,8 +811,10 @@ mod tests {
                         vec![1]
                     }
                     0xa3 => {
-                        let mut status = self.pages.to_be_bytes().to_vec();
-                        status.extend([0; 8]);
+                        let jammed = self.pages == self.jam;
+                        let done = self.pages - u16::from(jammed);
+                        let mut status = done.to_be_bytes().to_vec();
+                        status.extend([0, 0, 0, 0, 0, 0, 0, if jammed { 6 } else { 0 }]);
                         status
                     }
                     _ => vec![1],
@@ -810,7 +854,8 @@ mod tests {
     /// # Arguments
     ///
     /// * `tag` - What the roll tag request answers.
-    fn fake(tag: &[u8]) -> (Printer, std::rc::Rc<std::cell::RefCell<Vec<Packet>>>) {
+    /// * `jam` - Page whose status reports an error, or 0 for none.
+    fn fake(tag: &[u8], jam: u16) -> (Printer, std::rc::Rc<std::cell::RefCell<Vec<Packet>>>) {
         let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let fake = Fake {
             inbox: Vec::new(),
@@ -818,6 +863,7 @@ mod tests {
             log: log.clone(),
             pages: 0,
             tag: tag.to_vec(),
+            jam,
         };
         (Printer::connect(Box::new(fake)).unwrap(), log)
     }
@@ -828,7 +874,7 @@ mod tests {
     ///
     /// * `task` - How the job runs.
     fn job(task: Task) -> Vec<Packet> {
-        let (mut printer, log) = fake(&[0]);
+        let (mut printer, log) = fake(&[0], 0);
         assert_eq!(printer.model_id().unwrap(), 2304);
         let mut page = Bitmap::new(8, 2);
         page.fill_rect(0, 0, 1, 1, 255);
@@ -867,18 +913,35 @@ mod tests {
     }
 
     #[test]
+    fn failed_jobs_count_the_pages_printed() {
+        let pages = vec![Bitmap::new(8, 2); 3];
+        let (mut printer, _) = fake(&[0], 2);
+        let stopped = printer
+            .print(Task::D110, Paper::Gaps, &pages, 2, |_| {})
+            .unwrap_err();
+        assert_eq!(stopped.printed, 1);
+        assert!(stopped.error.to_string().contains("0x06"));
+        let (mut printer, _) = fake(&[0], 0);
+        assert!(
+            printer
+                .print(Task::D110, Paper::Gaps, &pages, 2, |_| {})
+                .is_ok()
+        );
+    }
+
+    #[test]
     fn roll_tags_are_read() {
         let mut tag = vec![0xab; 8];
         tag.extend([3, b'6', b'9', b'7', 2, b'S', b'1']);
         tag.extend([0, 160, 0, 12, 5]);
-        let (mut printer, _) = fake(&tag);
+        let (mut printer, _) = fake(&tag, 0);
         let roll = printer.roll().unwrap().unwrap();
         assert_eq!(roll.paper, Some(Paper::Transparent));
         assert_eq!((roll.total, roll.used), (160, 12));
         assert_eq!((roll.barcode.as_str(), roll.serial.as_str()), ("697", "S1"));
-        let (mut printer, _) = fake(&[0]);
+        let (mut printer, _) = fake(&[0], 0);
         assert_eq!(printer.roll().unwrap(), None);
-        let (mut printer, _) = fake(&tag[..12]);
+        let (mut printer, _) = fake(&tag[..12], 0);
         assert!(printer.roll().is_err());
     }
 

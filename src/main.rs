@@ -13,6 +13,7 @@ mod npm;
 mod output;
 mod pixel;
 mod scan;
+mod select;
 mod svg;
 mod text;
 
@@ -56,6 +57,10 @@ struct Cli {
     /// Send the labels to the printer after writing them.
     #[arg(long)]
     print: bool,
+    /// Print only these labels, counting from 1, in this order: such as 3, 1,4-9 or
+    /// 6- for 6 to the end.
+    #[arg(long, value_name = "LIST", requires = "print")]
+    labels: Option<select::Selection>,
     /// Printer: a Bluetooth address such as AA:BB:CC:DD:EE:FF (Linux), or a serial port
     /// such as /dev/ttyACM0 or COM4.
     #[arg(long, env = "PEELBIT_PRINTER", value_name = "DEVICE")]
@@ -321,6 +326,7 @@ fn run(cli: Cli) -> Result<Summary> {
     let printed = match cli.print {
         true => print_labels(
             &labels,
+            cli.labels.as_ref(),
             &label,
             cli.printer.as_deref(),
             cli.density,
@@ -390,6 +396,7 @@ fn open_printer(device: Option<&str>) -> Result<niimbot::Printer> {
 /// # Arguments
 ///
 /// * `labels` - The labels as written.
+/// * `selection` - The labels to print, or None for all.
 /// * `label` - The label size, for the print head width.
 /// * `device` - The printer.
 /// * `density` - Print darkness, or None for the model's default.
@@ -398,11 +405,12 @@ fn open_printer(device: Option<&str>) -> Result<niimbot::Printer> {
 ///
 /// # Errors
 ///
-/// If the printer cannot be reached, is a model peelbit cannot print on, does not
-/// take the density or resolution, holds a different kind of roll, a label does
-/// not fit its head, or printing fails.
+/// If the selection names a missing label, the printer cannot be reached, is a
+/// model peelbit cannot print on, does not take the density or resolution, holds
+/// a different kind of roll, a label does not fit its head, or printing fails.
 fn print_labels(
     labels: &[Bitmap],
+    selection: Option<&select::Selection>,
     label: &Label,
     device: Option<&str>,
     density: Option<u8>,
@@ -410,6 +418,10 @@ fn print_labels(
     warnings: &mut Vec<String>,
 ) -> Result<usize> {
     use niimbot::{Feed, Task};
+    let picked = match selection {
+        Some(selection) => selection.pick(labels.len())?,
+        None => (0..labels.len()).collect(),
+    };
     let mut printer = open_printer(device)?;
     let id = printer.model_id()?;
     let (task, feed, density) = match niimbot::model(id) {
@@ -456,10 +468,10 @@ fn print_labels(
             );
         }
         let left = roll.total.saturating_sub(roll.used) as usize;
-        if roll.total > 0 && left < labels.len() {
+        if roll.total > 0 && left < picked.len() {
             warnings.push(format!(
                 "the roll's tag counted {left} labels left for a job of {}",
-                labels.len()
+                picked.len()
             ));
         }
     }
@@ -468,16 +480,26 @@ fn print_labels(
         Feed::Top => label.width_mm,
     };
     let head = label.dots(label.print_width_mm.unwrap_or(across));
-    let pages = labels
+    let pages = picked
         .iter()
-        .map(|bm| niimbot::to_head(bm, head, feed))
+        .map(|&i| niimbot::to_head(&labels[i], head, feed))
         .collect::<Result<Vec<_>>>()?;
-    printer.print(task, label.paper, &pages, density, |n| {
-        if !quiet {
-            eprintln!("printing label {n} of {}", pages.len());
-        }
-    })?;
-    Ok(pages.len())
+    let total = pages.len();
+    printer
+        .print(task, label.paper, &pages, density, |n| {
+            if !quiet {
+                eprintln!("printing label {} ({n} of {total})", picked[n - 1] + 1);
+            }
+        })
+        .map_err(|stopped| match stopped.printed {
+            0 => stopped.error,
+            n if n == total => stopped.error,
+            n => stopped.error.context(format!(
+                "stopped after {n} of {total} labels, finish with --labels {}",
+                select::list(&picked[n..])
+            )),
+        })?;
+    Ok(total)
 }
 
 /// Prints what the printer reports about itself, as text or JSON.

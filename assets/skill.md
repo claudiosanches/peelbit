@@ -258,7 +258,7 @@ An error prints `{"ok": false, "error": "..."}` and exits with status 1. A run i
 | `some items are larger than the W x H mm cell` | Make those items smaller, or use fewer cells |
 | `some content is larger than the space inside its border` | Smaller content, or thinner padding |
 | `a QR code got 1 dot per module and may not scan` | Shorten the data, lower `ecc`, or give it more room. Same for Data Matrix and barcodes. |
-| `the roll's tag counted N labels left for a job of M` | The roll may have run out: ask the user to load a new one and print the rest |
+| `the roll's tag counted N labels left for a job of M` | The roll may run out partway. If it does, the error names the `--labels` that print the rest |
 | `unknown printer model N, printed as on a D110` | Ask the user to check the labels |
 
 ## Printing
@@ -268,7 +268,7 @@ Print only when the user asks.
 1. If `PEELBIT_PRINTER` is not set and no address is known, run `peelbit --scan` (Linux, about 10 seconds), which lists Niimbot printers in range as model, address and name. Ask the user to turn the printer on and close its phone app if none shows up. On macOS and Windows the printer must be paired in the system settings, and its serial port, such as `/dev/cu.D110-XXXX` or `COM4`, is the address.
 2. Run `peelbit --printer-info --json --printer ADDRESS`. It uses no label and reports the model, battery, and the loaded roll's `paper` and labels `left`. If the roll's `paper` differs from the preset's, use the preset for that roll.
 3. Run `peelbit peelbit.toml --print --json --printer ADDRESS`. `printed` counts the labels sent. `--density 1` to `3` sets darkness on a D110, 2 by default.
-4. Print one label first and ask the user how it came out before printing a batch.
+4. Print one label first with `--labels 1`, and ask the user how it came out before printing the rest with `--labels 2-`. `--labels` takes labels counting from 1, as in `label-1.png`: `3`, `1,4-9`, or `6-` for 6 to the last.
 
 | Error | Meaning |
 | --- | --- |
@@ -279,3 +279,4 @@ Print only when the user asks.
 | `the ... takes density 1 to 3` | Lower `--density` |
 | `the label is W x H dots and the print head prints the middle N ...` | Ink where the head cannot reach: raise `margin_mm` |
 | `the printer reported error 0x..` | Lid open or no labels: ask the user to check the printer |
+| `stopped after N of M labels, finish with --labels ...` | N labels came out. Once the user fixes the printer, run the same command with that `--labels` |

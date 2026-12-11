@@ -14,7 +14,7 @@ The PNG has one pixel per printer dot, so at the label's exact size nothing gets
 
 `--print` sends the labels straight to a Niimbot printer, over classic Bluetooth or a USB serial port. On Linux, peelbit connects to a Bluetooth address itself. On macOS and Windows, the system makes a serial port for a paired printer, and peelbit uses that. It asks the printer for its model first, then uses that model's print sequence, density range and resolution, as documented by the [NiimBlue project](https://printers.niim.blue).
 
-This is experimental. It has not been verified on a printer yet, so start with `--printer-info`, which uses no label, and print one label before a batch.
+This is experimental. It has not been verified on a printer yet, so start with `--printer-info`, which uses no label, and print one label with `--labels 1` before a batch.
 
 ### Find the printer
 
@@ -62,9 +62,12 @@ export PEELBIT_PRINTER=AA:BB:CC:DD:EE:FF
 ```
 peelbit label.toml --print
 peelbit label.toml --print --density 3
+peelbit label.toml --print --labels 1
 ```
 
-peelbit writes the files as usual, then sends every label as one print job, one page per label, and waits until they are out.
+peelbit writes the files as usual, then sends the labels as one print job, one page per label, and waits until they are out.
+
+- `--labels` prints only some of them, in the order given. Labels count from 1, as in `label-1.png`: `--labels 3`, `--labels 1,4-9`, or `--labels 6-` for 6 to the last. `--labels 1` prints a test label before a batch.
 
 - `--density` sets the darkness, within the model's range: 1 to 3 on a D110, 2 by default. Without it, the model's default is used. Raise it if thin lines come out faint.
 - On printers for narrow labels, such as the D110, the head runs across the label's short side. A label longer than the head is turned a quarter clockwise, so its left edge comes out first. Printers for wide labels, such as the B1, print labels as drawn, top first.
@@ -72,7 +75,7 @@ peelbit writes the files as usual, then sends every label as one print job, one 
 - A label wider than the head, such as a 14 mm label on the D110's 12 mm head, prints its middle, so its edges must be blank. The 14 mm presets keep them blank with a 1 mm margin. That the D110 centers a 14 mm roll under its head has not been checked yet.
 - The label's `paper` tells the printer which kind of roll is loaded: `gaps` unless set, or `transparent` for clear labels. The model must take it. The D110 takes both. When the roll has an RFID tag, as Niimbot rolls do, peelbit reads it first and stops if the roll is another kind.
 - The label's `dpi` must match the printer's: 203, or 300 for the M2-H.
-- Each label prints once. For more, raise `copies` in the config, which repeats the item list, or run the command again.
+- Each label prints once. For more, raise `copies` in the config, which repeats the item list, or run the command again. `--labels 2,2,2` prints label 2 three times.
 
 ### Problems
 
@@ -91,7 +94,9 @@ peelbit writes the files as usual, then sends every label as one print job, one 
 | `the print head prints the middle ...` | The label has ink where the head cannot reach. Raise `margin_mm`. |
 | `the ... prints at 300 dpi` | Set `dpi` in the config's `label` table to the printer's resolution. |
 | `warning: unknown printer model` | peelbit does not know the model number, and printed with the D110's sequence. Check the result, and report the number. |
-| `warning: the roll's tag counted N labels left` | The roll may have run out partway through the job. Load a new roll and print the rest. |
+| `warning: the roll's tag counted N labels left` | The roll may run out partway through the job. |
+| `stopped after N of M labels, finish with --labels ...` | The printer failed partway, after N labels came out. Fix the cause, such as an empty roll, and run the same command with that `--labels`. |
+| `--labels asks for label N, and the last label is M` | The job has fewer labels. Check the label files in the output folder. |
 | `the printer refused the density` | The density is out of the printer's range. Try a lower `--density`. |
 | `the printer reported error 0x..` | The printer stopped with an error, such as no labels loaded or the lid open. The [protocol page](https://printers.niim.blue/interfacing/proto/) lists the codes. |
 

@@ -49,6 +49,7 @@ Everything is drawn into a [Bitmap](../src/bitmap.rs): one byte per printer dot,
 | `output.rs` | Label PNGs and the preview |
 | `link.rs` | Bluetooth RFCOMM on Linux, serial ports on Unix and Windows |
 | `scan.rs` | Bluetooth inquiry for `--scan` on Linux |
+| `select.rs` | The label lists of `--labels` |
 | `niimbot.rs` | Niimbot protocol and print job |
 
 The built-in presets, pixel icons and pixel font are in [assets](../assets) and compiled into the binary.
