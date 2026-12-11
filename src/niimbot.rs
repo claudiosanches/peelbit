@@ -11,6 +11,8 @@ use crate::link::Link;
 
 /// How long a request waits for its response.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long the printer may take to read the roll's tag.
+const TAG_TIMEOUT: Duration = Duration::from_millis(5500);
 /// How long a page may take to print.
 const PAGE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Command the printer sends when it rejects a request.
@@ -102,6 +104,23 @@ fn label_type(paper: Paper) -> u8 {
     }
 }
 
+/// The kind of label roll for a printer's code, if peelbit knows it.
+///
+/// # Arguments
+///
+/// * `code` - The code, as in [`label_type`].
+fn paper_of(code: u8) -> Option<Paper> {
+    match code {
+        1 => Some(Paper::Gaps),
+        2 => Some(Paper::Black),
+        3 => Some(Paper::Continuous),
+        5 => Some(Paper::Transparent),
+        10 => Some(Paper::BlackMarkGap),
+        11 => Some(Paper::HeatShrinkTube),
+        _ => None,
+    }
+}
+
 /// Finds a model by the number the printer reports.
 ///
 /// # Arguments
@@ -178,6 +197,61 @@ pub struct Info {
     pub hardware: Option<f64>,
     /// Serial number.
     pub serial: Option<String>,
+}
+
+/// The label roll in the printer, as its RFID tag describes it.
+#[derive(Debug, PartialEq)]
+pub struct Roll {
+    /// The printer's code for the kind of roll.
+    pub code: u8,
+    /// The kind of roll, or None for a code peelbit does not know.
+    pub paper: Option<Paper>,
+    /// Labels on a full roll.
+    pub total: u16,
+    /// Labels printed from it so far.
+    pub used: u16,
+    /// The roll's barcode.
+    pub barcode: String,
+    /// The tag's serial number.
+    pub serial: String,
+}
+
+impl Roll {
+    /// Reads the tag data the printer sends: an 8 byte id, the barcode and serial
+    /// as length-prefixed strings, the label counts and the kind of roll.
+    ///
+    /// Returns None when the printer found no tag.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` - The reply's data.
+    ///
+    /// # Errors
+    ///
+    /// If the data ends early.
+    fn parse(data: &[u8]) -> Result<Option<Roll>> {
+        if data.len() <= 1 {
+            return Ok(None);
+        }
+        let short = || anyhow!("short roll tag from the printer");
+        let mut rest = data.get(8..).ok_or_else(short)?;
+        let mut text = || -> Result<String> {
+            let (&len, tail) = rest.split_first().ok_or_else(short)?;
+            let bytes = tail.get(..len as usize).ok_or_else(short)?;
+            rest = &tail[len as usize..];
+            Ok(String::from_utf8_lossy(bytes).into_owned())
+        };
+        let (barcode, serial) = (text()?, text()?);
+        let tail = rest.get(..5).ok_or_else(short)?;
+        Ok(Some(Roll {
+            code: tail[4],
+            paper: paper_of(tail[4]),
+            total: u16::from_be_bytes([tail[0], tail[1]]),
+            used: u16::from_be_bytes([tail[2], tail[3]]),
+            barcode,
+            serial,
+        }))
+    }
 }
 
 /// A connected printer.
@@ -344,6 +418,18 @@ impl Printer {
             info.serial = Some(data.iter().map(|b| format!("{b:02x}")).collect());
         }
         Ok(info)
+    }
+
+    /// Reads the RFID tag of the loaded roll.
+    ///
+    /// Returns None when there is no roll or it has no tag.
+    ///
+    /// # Errors
+    ///
+    /// If the printer does not read tags, the link fails, or the reply is malformed.
+    pub fn roll(&mut self) -> Result<Option<Roll>> {
+        self.send(0x1a, &[1])?;
+        Roll::parse(&self.wait_for(0x1b, TAG_TIMEOUT)?.data)
     }
 
     /// Prints pages, once each.
@@ -665,6 +751,8 @@ mod tests {
         log: std::rc::Rc<std::cell::RefCell<Vec<Packet>>>,
         /// Pages ended so far.
         pages: u16,
+        /// What the roll tag request answers.
+        tag: Vec<u8>,
     }
 
     impl std::io::Write for Fake {
@@ -675,6 +763,7 @@ mod tests {
                 let data = match p.cmd {
                     0x84 | 0x85 => continue,
                     0x40 => vec![0x09, 0x00],
+                    0x1a => self.tag.clone(),
                     0xe3 => {
                         self.pages += 1;
                         vec![1]
@@ -688,7 +777,7 @@ mod tests {
                 };
                 let reply = match p.cmd {
                     0x40 => 0x40 + p.data[0],
-                    0x01 | 0x03 | 0x13 | 0x15 | 0xc1 | 0xe3 | 0xf3 => p.cmd + 1,
+                    0x01 | 0x03 | 0x13 | 0x15 | 0x1a | 0xc1 | 0xe3 | 0xf3 => p.cmd + 1,
                     0x20 | 0x21 | 0x23 | 0xa3 => p.cmd + 0x10,
                     c => panic!("unexpected command {c:#04x}"),
                 };
@@ -714,20 +803,32 @@ mod tests {
         }
     }
 
-    /// Prints two pages on a fake printer and returns the packets sent.
+    /// Connects to a fake printer.
+    ///
+    /// Returns the printer and the log of packets it is sent.
     ///
     /// # Arguments
     ///
-    /// * `task` - How the job runs.
-    fn job(task: Task) -> Vec<Packet> {
+    /// * `tag` - What the roll tag request answers.
+    fn fake(tag: &[u8]) -> (Printer, std::rc::Rc<std::cell::RefCell<Vec<Packet>>>) {
         let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let fake = Fake {
             inbox: Vec::new(),
             outbox: Vec::new(),
             log: log.clone(),
             pages: 0,
+            tag: tag.to_vec(),
         };
-        let mut printer = Printer::connect(Box::new(fake)).unwrap();
+        (Printer::connect(Box::new(fake)).unwrap(), log)
+    }
+
+    /// Prints two pages on a fake printer and returns the packets sent.
+    ///
+    /// # Arguments
+    ///
+    /// * `task` - How the job runs.
+    fn job(task: Task) -> Vec<Packet> {
+        let (mut printer, log) = fake(&[0]);
         assert_eq!(printer.model_id().unwrap(), 2304);
         let mut page = Bitmap::new(8, 2);
         page.fill_rect(0, 0, 1, 1, 255);
@@ -763,5 +864,37 @@ mod tests {
         // The start carries the page count, the page size the copies.
         assert_eq!(sent[4].data, [0, 2, 0, 0, 0, 0, 0]);
         assert_eq!(sent[6].data, [0, 2, 0, 8, 0, 1]);
+    }
+
+    #[test]
+    fn roll_tags_are_read() {
+        let mut tag = vec![0xab; 8];
+        tag.extend([3, b'6', b'9', b'7', 2, b'S', b'1']);
+        tag.extend([0, 160, 0, 12, 5]);
+        let (mut printer, _) = fake(&tag);
+        let roll = printer.roll().unwrap().unwrap();
+        assert_eq!(roll.paper, Some(Paper::Transparent));
+        assert_eq!((roll.total, roll.used), (160, 12));
+        assert_eq!((roll.barcode.as_str(), roll.serial.as_str()), ("697", "S1"));
+        let (mut printer, _) = fake(&[0]);
+        assert_eq!(printer.roll().unwrap(), None);
+        let (mut printer, _) = fake(&tag[..12]);
+        assert!(printer.roll().is_err());
+    }
+
+    #[test]
+    fn paper_codes_round_trip() {
+        use Paper::*;
+        for paper in [
+            Gaps,
+            Transparent,
+            Black,
+            BlackMarkGap,
+            Continuous,
+            HeatShrinkTube,
+        ] {
+            assert_eq!(paper_of(label_type(paper)), Some(paper));
+        }
+        assert_eq!(paper_of(4), None);
     }
 }

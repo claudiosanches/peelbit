@@ -56,7 +56,7 @@ struct Cli {
     /// Print darkness. Defaults to the printer's own default: 2 on a D110, which takes 1 to 3.
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
     density: Option<u8>,
-    /// Show the printer's model, battery and firmware, then exit.
+    /// Show the printer's model, battery, firmware and loaded roll, then exit.
     #[arg(long)]
     printer_info: bool,
 }
@@ -284,6 +284,7 @@ fn run(cli: Cli) -> Result<Summary> {
             cli.printer.as_deref(),
             cli.density,
             cli.json,
+            &mut warnings,
         )?,
         false => 0,
     };
@@ -352,17 +353,20 @@ fn open_printer(device: Option<&str>) -> Result<niimbot::Printer> {
 /// * `device` - The printer.
 /// * `density` - Print darkness, or None for the model's default.
 /// * `quiet` - Leave stderr alone, for JSON output.
+/// * `warnings` - Where to add problems that do not stop the print.
 ///
 /// # Errors
 ///
 /// If the printer cannot be reached, is a model peelbit cannot print on, does not
-/// take the density or resolution, a label does not fit its head, or printing fails.
+/// take the density or resolution, holds a different kind of roll, a label does
+/// not fit its head, or printing fails.
 fn print_labels(
     labels: &[Bitmap],
     label: &Label,
     device: Option<&str>,
     density: Option<u8>,
     quiet: bool,
+    warnings: &mut Vec<String>,
 ) -> Result<usize> {
     use niimbot::{Feed, Task};
     let mut printer = open_printer(device)?;
@@ -395,10 +399,29 @@ fn print_labels(
             (task, model.feed, density)
         }
         None => {
-            eprintln!("warning: unknown printer model {id}, printing as on a D110");
+            warnings.push(format!("unknown printer model {id}, printed as on a D110"));
             (Task::D110, Feed::Left, density.unwrap_or(2))
         }
     };
+    // Printers without a tag reader, and rolls without a tag, skip this check.
+    if let Ok(Some(roll)) = printer.roll() {
+        if let Some(paper) = roll.paper
+            && paper != label.paper
+        {
+            bail!(
+                "the loaded roll is {} and the label sets paper {}: use the preset for this roll or set label.paper",
+                paper.name(),
+                label.paper.name()
+            );
+        }
+        let left = roll.total.saturating_sub(roll.used) as usize;
+        if roll.total > 0 && left < labels.len() {
+            warnings.push(format!(
+                "the roll's tag counted {left} labels left for a job of {}",
+                labels.len()
+            ));
+        }
+    }
     let across = match feed {
         Feed::Left => label.width_mm.min(label.height_mm),
         Feed::Top => label.width_mm,
@@ -427,9 +450,22 @@ fn print_labels(
 ///
 /// If the printer cannot be reached or does not answer.
 fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
-    let info = open_printer(device)?.info()?;
+    let mut printer = open_printer(device)?;
+    let info = printer.info()?;
+    let roll = printer.roll().ok().flatten();
     let battery = info.battery.map(|b| b.min(4) * 25);
     if json {
+        let roll = roll.map(|r| {
+            serde_json::json!({
+                "paper": r.paper,
+                "type": r.code,
+                "total": r.total,
+                "used": r.used,
+                "left": r.total.saturating_sub(r.used),
+                "barcode": r.barcode,
+                "serial": r.serial,
+            })
+        });
         let value = serde_json::json!({
             "ok": true,
             "model": info.model,
@@ -438,6 +474,7 @@ fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
             "firmware": info.firmware,
             "hardware": info.hardware,
             "serial": info.serial,
+            "roll": roll,
         });
         println!("{}", serde_json::to_string_pretty(&value)?);
         return Ok(());
@@ -452,6 +489,14 @@ fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
     println!("firmware  {}", show(info.firmware.map(|v| v.to_string())));
     println!("hardware  {}", show(info.hardware.map(|v| v.to_string())));
     println!("serial    {}", show(info.serial));
+    let roll = roll.map(|r| {
+        let paper = r
+            .paper
+            .map_or(format!("type {}", r.code), |p| p.name().into());
+        let left = r.total.saturating_sub(r.used);
+        format!("{paper}, {left} of {} labels left", r.total)
+    });
+    println!("roll      {}", show(roll));
     Ok(())
 }
 

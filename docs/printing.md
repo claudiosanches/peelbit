@@ -43,7 +43,7 @@ On macOS and Windows, pair the printer in the system's Bluetooth settings, then 
 peelbit --printer-info --printer AA:BB:CC:DD:EE:FF
 ```
 
-It prints the printer's model name and number, battery level, firmware and hardware versions, and serial number, one per line. Anything the printer does not report shows as `unknown`.
+It prints the printer's model name and number, battery level, firmware and hardware versions, serial number, and the loaded roll, one per line. The roll line comes from the roll's RFID tag, such as `transparent, 148 of 160 labels left`. Anything the printer does not report shows as `unknown`.
 
 Set `PEELBIT_PRINTER` to skip `--printer` from then on:
 
@@ -64,7 +64,7 @@ peelbit writes the files as usual, then sends every label as one print job, one 
 - On printers for narrow labels, such as the D110, the head runs across the label's short side. A label longer than the head is turned a quarter clockwise, so its left edge comes out first. Printers for wide labels, such as the B1, print labels as drawn, top first.
 - The head width comes from the label's `print_width_mm`. Without it, the head is taken to be as wide as the label's short side on a narrow-label printer, or as the label's width on a wide-label printer. A label narrower than the head is centered on it.
 - A label wider than the head, such as a 14 mm label on the D110's 12 mm head, prints its middle, so its edges must be blank. The 14 mm presets keep them blank with a 1 mm margin. That the D110 centers a 14 mm roll under its head has not been checked yet.
-- The label's `paper` tells the printer which kind of roll is loaded: `gaps` unless set, or `transparent` for clear labels. The model must take it. The D110 takes both.
+- The label's `paper` tells the printer which kind of roll is loaded: `gaps` unless set, or `transparent` for clear labels. The model must take it. The D110 takes both. When the roll has an RFID tag, as Niimbot rolls do, peelbit reads it first and stops if the roll is another kind.
 - The label's `dpi` must match the printer's: 203, or 300 for the M2-H.
 - Each label prints once. For more, raise `copies` in the config, which repeats the item list, or run the command again.
 
@@ -81,9 +81,11 @@ peelbit writes the files as usual, then sends every label as one print job, one 
 | `peelbit cannot print on the ... yet` | The model needs a print sequence peelbit does not have. See [Models](#models). |
 | `the ... takes density 1 to 3` | Pass a lower `--density`. |
 | `the ... takes paper gaps, transparent` | The label's `paper` is a roll the model does not take. |
+| `the loaded roll is transparent and the label sets paper gaps` | Use the preset for the loaded roll, or set `paper` in the config's `label` table. |
 | `the print head prints the middle ...` | The label has ink where the head cannot reach. Raise `margin_mm`. |
 | `the ... prints at 300 dpi` | Set `dpi` in the config's `label` table to the printer's resolution. |
-| `warning: unknown printer model` | peelbit does not know the model number, and prints with the D110's sequence. Check the result, and report the number. |
+| `warning: unknown printer model` | peelbit does not know the model number, and printed with the D110's sequence. Check the result, and report the number. |
+| `warning: the roll's tag counted N labels left` | The roll may have run out partway through the job. Load a new roll and print the rest. |
 | `the printer refused the density` | The density is out of the printer's range. Try a lower `--density`. |
 | `the printer reported error 0x..` | The printer stopped with an error, such as no labels loaded or the lid open. The [protocol page](https://printers.niim.blue/interfacing/proto/) lists the codes. |
 

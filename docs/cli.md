@@ -14,7 +14,7 @@ peelbit [OPTIONS] [CONFIG]
 | `--print` | Send the labels to the printer after writing them. See [Printing](printing.md). |
 | `--printer DEVICE` | The printer: a Bluetooth address such as `AA:BB:CC:DD:EE:FF`, or a serial port such as `/dev/ttyACM0` or `COM4`. Addresses work on Linux only. Defaults to `$PEELBIT_PRINTER`. |
 | `--density N` | Print darkness, 1 to 5. Defaults to the printer's own: 2 on a D110, which takes 1 to 3. |
-| `--printer-info` | Show the printer's model, battery and firmware, then exit. Uses no label. |
+| `--printer-info` | Show the printer's model, battery, firmware and loaded roll, then exit. Uses no label. |
 | `-h`, `--help` | Show the options |
 | `-V`, `--version` | Show the version |
 
@@ -114,7 +114,7 @@ Paths are absolute. A run is good to print when `ok` is true, every item `fits`,
 }
 ```
 
-`peelbit --printer-info --json` prints `ok`, `model` (the number), `model_name` (`null` for a model peelbit does not know), `battery_percent`, `firmware`, `hardware` and `serial`, with `null` for anything the printer did not report.
+`peelbit --printer-info --json` prints `ok`, `model` (the number), `model_name` (`null` for a model peelbit does not know), `battery_percent`, `firmware`, `hardware`, `serial` and `roll`, with `null` for anything the printer did not report. `roll` comes from the roll's RFID tag: `paper` (`null` for a kind peelbit does not know), `type` (the printer's code for it), `total`, `used` and `left` labels, `barcode` and `serial`.
 
 ## Exit status
 
@@ -136,3 +136,5 @@ A warning does not stop the run. The labels are written, but may not come out as
 | `some items are larger than the W x H mm cell` | Those items print clipped. Make them smaller, or use fewer cells. `fits` in the JSON output says which. |
 | `some content is larger than the space inside its border` | A border or inverted box is too small for what it holds. Make the content smaller or the padding thinner. |
 | `a QR code got 1 dot per module and may not scan: give it more room` | Shorten the data, lower `ecc`, or give the code more space. The same applies to Data Matrix codes and barcodes. |
+| `the roll's tag counted N labels left for a job of M` | With `--print`. The roll may have run out partway. Load a new roll and print the rest. |
+| `unknown printer model N, printed as on a D110` | With `--print`. Check the labels, and report the model number. |

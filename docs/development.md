@@ -99,7 +99,7 @@ Pushing a tag such as `v0.1.0` runs [release.yml](../.github/workflows/release.y
 
 Every packet is `55 55`, a command byte, a length byte, the data, a checksum, and `aa aa`. The checksum is the XOR of the command, the length and every data byte. Each request gets a reply with its own command byte, listed below. A reply to a setting carries `01` for success.
 
-Before a job, peelbit reads the model with `40 08` and looks it up in `MODELS`, which gives the sequence, density range, resolution and which way labels feed. The D110 sequence:
+Before a job, peelbit reads the model with `40 08` and looks it up in `MODELS`, which gives the sequence, density range, resolution and which way labels feed. It then reads the roll's RFID tag with `1a 01`, answered by `1b`: an 8 byte id, the barcode and serial number as strings with a length byte first, the total and used label counts as 2-byte numbers, and the label type. A single byte means no tag. The D110 sequence:
 
 | Step | Request | Data | Reply |
 | --- | --- | --- | --- |
