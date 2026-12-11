@@ -76,7 +76,14 @@ struct Cli {
     /// Print the man page, then exit.
     #[arg(long)]
     man: bool,
+    /// Print a skill for AI assistants: how to write configs, run peelbit and print,
+    /// in one file, then exit.
+    #[arg(long)]
+    skill: bool,
 }
+
+/// The skill that `--skill` prints.
+const SKILL: &str = include_str!("../assets/skill.md");
 
 /// What a run produced, printed as text or JSON.
 #[derive(Serialize)]
@@ -174,6 +181,9 @@ fn main() -> ExitCode {
         clap_mangen::Man::new(Cli::command())
             .render(&mut std::io::stdout())
             .map_err(Into::into)
+    } else if cli.skill {
+        print!("{SKILL}");
+        Ok(())
     } else if cli.list {
         list(json)
     } else if cli.printer_info {

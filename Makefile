@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help all build build-release check fmt fmt-check clippy lint test audit ci \
-        run list examples demo install uninstall install-cargo uninstall-cargo version clean
+        run list examples demo install uninstall install-skill install-cargo uninstall-cargo \
+        version clean
 
 CARGO   ?= cargo
 PREFIX  ?= $(HOME)/.local
@@ -105,6 +106,12 @@ uninstall: ## Remove what install put into PREFIX
 	rm -f "$(DESTDIR)$(PREFIX)/bin/peelbit" "$(SHARE)/man/man1/peelbit.1" \
 	    "$(SHARE)/bash-completion/completions/peelbit" "$(SHARE)/zsh/site-functions/_peelbit" \
 	    "$(SHARE)/fish/vendor_completions.d/peelbit.fish"
+
+# Where install-skill puts the skill for Claude Code.
+SKILL_DIR ?= $(HOME)/.claude/skills/labels
+
+install-skill: ## Install the AI assistant skill into SKILL_DIR (default ~/.claude/skills/labels)
+	install -Dm644 assets/skill.md "$(SKILL_DIR)/SKILL.md"
 
 install-cargo: ## Install peelbit with cargo into ~/.cargo/bin
 	$(CARGO) install --locked --path .

@@ -19,6 +19,7 @@ peelbit [OPTIONS] [CONFIG]
 | `--scan` | Look for Niimbot printers nearby for about 10 seconds and show their Bluetooth addresses, then exit. Linux only. |
 | `--completions SHELL` | Print a completion script for `bash`, `zsh`, `fish`, `elvish` or `powershell`, then exit |
 | `--man` | Print the man page, then exit |
+| `--skill` | Print the skill for AI assistants, then exit. See [AI assistants](ai.md#a-skill). |
 | `-h`, `--help` | Show the options |
 | `-V`, `--version` | Show the version |
 

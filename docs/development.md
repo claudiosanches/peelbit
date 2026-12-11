@@ -19,6 +19,7 @@ peelbit is a single Rust binary. It needs Rust 1.89 or newer. Lua 5.4 is compile
 | `make demo` | Render every example and update the images in `demo/` |
 | `make install`, `make uninstall` | Install the binary, man page and completions into `PREFIX`, `~/.local` by default |
 | `make install-cargo`, `make uninstall-cargo` | Install with `cargo install` into `~/.cargo/bin` |
+| `make install-skill` | Install the AI skill into `SKILL_DIR`, `~/.claude/skills/labels` by default |
 | `make clean` | Remove build output and `out/` |
 
 ## How a run works
@@ -62,7 +63,7 @@ The built-in presets, pixel icons and pixel font are in [assets](../assets) and 
 
 ## Checking a change
 
-Tests cover the layout rules, the encoders and the protocol framing. [tests/examples.rs](../tests/examples.rs) renders every example and fails if any differs, dot for dot, from its image in `demo/`. Some things need a look as well:
+Tests cover the layout rules, the encoders and the protocol framing. [tests/examples.rs](../tests/examples.rs) renders every example and fails if any differs, dot for dot, from its image in `demo/`. [tests/skill.rs](../tests/skill.rs) renders every config in the AI skill and fails on an error or a warning, or a preset the skill does not name. Some things need a look as well:
 
 - **Rendering.** When the examples test fails, run `make demo`, then look at the images git reports as changed. Commit them with the change if the new output is right.
 - **Codes.** A code can render and still not scan. Decode the label PNGs with a reader such as [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp). The PNGs are transparent, so put them on white first, and enlarge them so each module is several pixels:
@@ -90,12 +91,12 @@ Pushing a tag such as `v0.1.0` runs [release.yml](../.github/workflows/release.y
 
 ## Adding things
 
-- **A preset:** add a table to [assets/presets.toml](../assets/presets.toml), and a row to the presets table in [config.md](config.md#label).
+- **A preset:** add a table to [assets/presets.toml](../assets/presets.toml), and a row to the presets tables in [config.md](config.md#label) and [assets/skill.md](../assets/skill.md).
 - **A pixel icon:** add a grid to [assets/pixel-icons.toml](../assets/pixel-icons.toml). Name it after the Material Symbols icon it stands for, so switching `icons.source` keeps configs working. Keep it at 9 pixels or less, which a test checks.
 - **A pixel font glyph:** see [Pixel icons and fonts](pixel-art.md#fonts).
 - **A newer icon package:** change the version in `PACKAGES` in `npm.rs`, and its `sha512` to the hex of the `dist.integrity` that `https://registry.npmjs.org/NAME/VERSION` lists. Render the examples to check nothing moved.
 - **A barcode type:** add it to `Symbology` in `config.rs`, with its name and the data it accepts, then to `encode` in `codes.rs`. Check it decodes, and add it to the table in [config.md](config.md#barcodes).
-- **A block field:** add it to `Spec`, give it a rule in `Block::validate`, use it in `block.rs`, and document it in the block fields table.
+- **A block field:** add it to `Spec`, give it a rule in `Block::validate`, use it in `block.rs`, and document it in the block fields tables of [config.md](config.md#block-fields) and [assets/skill.md](../assets/skill.md).
 - **A printer:** the protocol is documented by the [NiimBlue project](https://printers.niim.blue/interfacing/proto/). Models differ in their print sequence and image packets, which live in `Printer::print` and `send_row`.
 
 ## The Niimbot protocol

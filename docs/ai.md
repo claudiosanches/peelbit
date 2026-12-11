@@ -21,29 +21,21 @@ Things that help:
 
 ## A skill
 
-A skill is a set of instructions an assistant loads when a task calls for it. For Claude Code, install peelbit with `make install`, save this as `~/.claude/skills/labels/SKILL.md`, and replace `/path/to/peelbit` with where this repository is:
+A skill is a set of instructions an assistant loads when a task calls for it. peelbit carries one, in [assets/skill.md](../assets/skill.md): the steps above, the whole config schema in short, the JSON output, every warning and what it needs, and how to print, in one file. The assistant needs no copy of this repository and nothing from the internet to use it, and a test renders every config in it, so it stays true to the binary.
 
-```markdown
----
-name: labels
-description: Design and print labels and stickers with peelbit on the Niimbot D110 label printer. Use when asked for a label, sticker, tag, cable tag, asset tag, keyboard key label, QR code, Data Matrix or barcode label, or to print one.
----
+For Claude Code, from this repository:
 
-peelbit renders labels from a TOML or Lua config into 1-bit PNGs at the printer's resolution, and can print them. Its docs are in /path/to/peelbit/docs.
-
-1. Read docs/config.md before writing a config. It is the whole schema. Run
-   `peelbit --list --json` for the presets and pixel icon names.
-2. Write the config to a new folder under ~/labels, named after the job. Use TOML,
-   or Lua when items follow a pattern. Use the preset for the roll that is
-   loaded, from `peelbit --list`, and ask the user if it is not clear.
-3. From that folder, run `peelbit CONFIG --json -o out`.
-4. If `ok` is false, `error` names the field: fix it and run again. If an item has
-   `fits: false` or `warnings` is not empty, change the config and run again.
-   docs/cli.md lists each warning and what it needs.
-5. Look at `out/preview.png`, then show it and the config to the user.
-6. Print only when the user asks. Run `peelbit --printer-info` first, then
-   `peelbit CONFIG --print`. If either says no printer was given, ask the user for
-   the printer's Bluetooth address and pass it with `--printer`.
+```
+make install-skill
 ```
 
-Set `PEELBIT_PRINTER` in your shell profile so the skill needs no address. Change the presets and folders to suit your printer and habits. The assistant follows these steps the same way each time, and the error messages and JSON fields tell it what to change.
+This writes it to `~/.claude/skills/labels/SKILL.md`. Set `SKILL_DIR` to put it elsewhere. Without the repository, as after `cargo install` or from a release archive, write it from the binary:
+
+```
+mkdir -p ~/.claude/skills/labels
+peelbit --skill > ~/.claude/skills/labels/SKILL.md
+```
+
+Install it again after updating peelbit, so it matches the new version. Other assistants can read the same file as instructions.
+
+The skill asks which roll is loaded when it does not know. To skip the question, say so where the assistant keeps your standing instructions, such as `~/.claude/CLAUDE.md`: "My label printer is a Niimbot D110 with a 30 x 14 mm transparent roll." Set `PEELBIT_PRINTER` in your shell profile so it needs no printer address.
