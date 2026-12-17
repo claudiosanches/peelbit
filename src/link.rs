@@ -59,6 +59,20 @@ pub fn open(device: &str) -> Result<Box<dyn Link>> {
     bail!("{device:?} is neither a Bluetooth address nor a serial port")
 }
 
+/// Whether a string looks like a Bluetooth address (optionally prefixed with
+/// `bt:` or `ble:`) or a serial port on this platform.
+///
+/// # Arguments
+///
+/// * `device` - The device string to check.
+pub fn is_device(device: &str) -> bool {
+    let address = device
+        .strip_prefix("ble:")
+        .or_else(|| device.strip_prefix("bt:"))
+        .unwrap_or(device);
+    parse_address(address).is_some() || is_serial(device)
+}
+
 /// Whether a name is a serial port on this system: a device path on Unix, or a
 /// port such as `COM3` or `\\.\COM12` on Windows.
 ///

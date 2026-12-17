@@ -50,7 +50,14 @@ fn examples_match_their_previews() {
         for data in runs {
             let dir = out.join(&name);
             let mut cmd = Command::new(env!("CARGO_BIN_EXE_peelbit"));
-            cmd.arg(&config).arg("--out").arg(&dir);
+            let empty_cfg = Path::new(env!("CARGO_TARGET_TMPDIR")).join("empty-config");
+            cmd.arg(&config)
+                .arg("--out")
+                .arg(&dir)
+                .env("XDG_CONFIG_HOME", &empty_cfg)
+                .env("APPDATA", &empty_cfg)
+                .env_remove("PEELBIT_CONFIG")
+                .env_remove("PEELBIT_PRINTER");
             if let Some(data) = &data {
                 cmd.arg("--data").arg(data);
             }

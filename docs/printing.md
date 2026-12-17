@@ -52,7 +52,37 @@ peelbit --printer-info --printer AA:BB:CC:DD:EE:FF
 
 It prints the printer's model name and number, battery level, firmware and hardware versions, serial number, and the loaded roll, one per line. The roll line comes from the roll's RFID tag, such as `transparent, 148 of 160 labels left`. Anything the printer does not report shows as `unknown`.
 
-Set `PEELBIT_PRINTER` to skip `--printer` from then on:
+Set `PEELBIT_PRINTER` to skip `--printer` from then on, or save your printer in `~/.config/peelbit/config.toml` (`$XDG_CONFIG_HOME/peelbit/config.toml`, `%APPDATA%\peelbit\config.toml` on Windows, or `$PEELBIT_CONFIG`):
+
+```
+peelbit --save-printer desk --printer C5:59:39:02:05:79 --density 5
+peelbit --save-printer office --printer AA:BB:CC:DD:EE:FF --default
+peelbit --printers
+peelbit --remove-printer office
+```
+
+The first printer saved becomes the default automatically. You can also edit `config.toml` directly to set a default `density`, a default `label`, or custom `[presets.<name>]`:
+
+```toml
+printer = "desk"
+density = 5
+label = "niimbot-d110-40x12"
+
+[printers.desk]
+device = "C5:59:39:02:05:79"
+density = 5
+
+[printers.office]
+device = "AA:BB:CC:DD:EE:FF"
+
+[presets.desk-40]
+preset = "niimbot-d110-40x12"
+margin_mm = 1
+```
+
+Then `peelbit --printer-info` and `peelbit label.toml --print` use the default printer, and `--printer office` (or `PEELBIT_PRINTER=office`) switches to another configured printer by name. If only one printer is listed under `[printers.*]`, it is used automatically without needing `printer = "..."`. Precedence is `--printer` > `PEELBIT_PRINTER` > `printer` in `config.toml`, and `--density` > per-printer `density` > top-level `density` > model default. `peelbit --printers` shows the config path, defaults and configured printers.
+
+Or with an environment variable only:
 
 ```
 export PEELBIT_PRINTER=AA:BB:CC:DD:EE:FF

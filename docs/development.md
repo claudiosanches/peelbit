@@ -37,6 +37,7 @@ Everything is drawn into a [Bitmap](https://github.com/claudiosanches/peelbit/bl
 | File | |
 | --- | --- |
 | `main.rs` | Command line, the run, summary and JSON, output file names |
+| `user.rs` | User config file (`config.toml`), named printers, defaults and custom presets |
 | `config.rs` | Config schema, validation, Lua, presets |
 | `layout.rs` | Cell grid, placing items in cells, cut marks |
 | `block.rs` | Block tree layout: rows, columns, borders, reverse video, tables, lines |

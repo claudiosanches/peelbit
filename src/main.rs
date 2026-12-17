@@ -17,6 +17,7 @@ mod scan;
 mod select;
 mod svg;
 mod text;
+mod user;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -62,8 +63,9 @@ struct Cli {
     /// 6- for 6 to the end.
     #[arg(long, value_name = "LIST", requires = "print")]
     labels: Option<select::Selection>,
-    /// Printer: a Bluetooth address such as AA:BB:CC:DD:EE:FF (Linux, classic
-    /// or BLE), or a serial port such as /dev/ttyACM0 or COM4.
+    /// Printer: a configured name from config.toml, a Bluetooth address such as
+    /// AA:BB:CC:DD:EE:FF (Linux, classic or BLE), or a serial port such as
+    /// /dev/ttyACM0 or COM4.
     #[arg(long, env = "PEELBIT_PRINTER", value_name = "DEVICE")]
     printer: Option<String>,
     /// Print darkness. Defaults to the printer's own default: 2 on a D110, which takes 1 to 3.
@@ -72,6 +74,19 @@ struct Cli {
     /// Show the printer's model, battery, firmware and loaded roll, then exit.
     #[arg(long)]
     printer_info: bool,
+    /// Show configured printers, defaults and the user config path, then exit.
+    #[arg(long)]
+    printers: bool,
+    /// Save or update a named printer in the user config file (with --printer DEVICE,
+    /// optional --density and --default), then exit.
+    #[arg(long, value_name = "NAME")]
+    save_printer: Option<String>,
+    /// With --save-printer, set that printer as the default.
+    #[arg(long, requires = "save_printer")]
+    default: bool,
+    /// Remove a named printer from the user config file, then exit.
+    #[arg(long, value_name = "NAME")]
+    remove_printer: Option<String>,
     /// Look for Niimbot printers nearby over Bluetooth and show their addresses,
     /// then exit. Linux only.
     #[arg(long)]
@@ -191,13 +206,25 @@ fn main() -> ExitCode {
         print!("{SKILL}");
         Ok(())
     } else if cli.list {
-        list(json)
+        user::load().and_then(|u| list(&u, json))
+    } else if cli.printers {
+        user::load().and_then(|u| show_printers(&u, json))
+    } else if let Some(name) = cli.save_printer {
+        save_printer(
+            &name,
+            cli.printer.as_deref(),
+            cli.density,
+            cli.default,
+            json,
+        )
+    } else if let Some(name) = cli.remove_printer {
+        remove_printer(&name, json)
     } else if cli.printer_info {
-        printer_info(cli.printer.as_deref(), json)
+        user::load().and_then(|u| printer_info(&u, cli.printer.as_deref(), json))
     } else if cli.scan {
         scan(json)
     } else {
-        run(cli).map(|summary| print_summary(&summary, json))
+        user::load().and_then(|u| run(cli, &u).map(|summary| print_summary(&summary, json)))
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -271,18 +298,32 @@ fn print_summary(summary: &Summary, json: bool) {
 /// # Arguments
 ///
 /// * `cli` - Parsed command line.
+/// * `user` - Loaded user configuration.
 ///
 /// # Errors
 ///
 /// If the config is invalid, an icon or font cannot be loaded, or a file cannot be written.
-fn run(cli: Cli) -> Result<Summary> {
+fn run(cli: Cli, user: &user::Loaded) -> Result<Summary> {
     let path = match cli.config {
         Some(path) => path,
         None => default_config()?,
     };
     let cfg = config::load(&path, cli.data.as_deref())?;
     let base = path.parent().unwrap_or(Path::new("")).to_path_buf();
-    let label = cfg.label.resolve()?;
+    let presets = config::presets_with(&user.config.presets)?;
+    let label_spec = cfg
+        .label
+        .as_ref()
+        .or(user.config.label.as_ref())
+        .ok_or_else(|| {
+            let hint = user
+                .path
+                .as_ref()
+                .map(|p| format!(" or set a default label in {}", p.display()))
+                .unwrap_or_default();
+            anyhow!("{}: missing field `label`{hint}", path.display())
+        })?;
+    let label = label_spec.resolve_with(&presets)?;
     let layout = Layout::new(&label, &cfg.grid)?;
     let mut warnings = Vec::new();
     if let Some(head) = label.print_width_mm {
@@ -329,6 +370,7 @@ fn run(cli: Cli) -> Result<Summary> {
             &labels,
             cli.labels.as_ref(),
             &label,
+            user,
             cli.printer.as_deref(),
             cli.density,
             cli.json,
@@ -375,18 +417,16 @@ fn run(cli: Cli) -> Result<Summary> {
     })
 }
 
-/// Opens the printer named on the command line or in PEELBIT_PRINTER.
+/// Opens a printer device after resolving its name, address, or port.
 ///
 /// # Arguments
 ///
-/// * `device` - The printer, if one was given.
+/// * `device` - Bluetooth address or serial port.
 ///
 /// # Errors
 ///
-/// If no printer was given or it cannot be reached.
-fn open_printer(device: Option<&str>) -> Result<niimbot::Printer> {
-    let device = device
-        .ok_or_else(|| anyhow!("no printer given: use --printer ADDRESS or set PEELBIT_PRINTER"))?;
+/// If the device cannot be reached.
+fn open_printer(device: &str) -> Result<niimbot::Printer> {
     niimbot::Printer::connect(link::open(device)?)
 }
 
@@ -399,8 +439,9 @@ fn open_printer(device: Option<&str>) -> Result<niimbot::Printer> {
 /// * `labels` - The labels as written.
 /// * `selection` - The labels to print, or None for all.
 /// * `label` - The label size, for the print head width.
-/// * `device` - The printer.
-/// * `density` - Print darkness, or None for the model's default.
+/// * `user` - Loaded user configuration.
+/// * `device` - The printer name, address or port, if given on CLI / env.
+/// * `density` - Print darkness, or None for config / model default.
 /// * `quiet` - Leave stderr alone, for JSON output.
 /// * `warnings` - Where to add problems that do not stop the print.
 ///
@@ -409,10 +450,12 @@ fn open_printer(device: Option<&str>) -> Result<niimbot::Printer> {
 /// If the selection names a missing label, the printer cannot be reached, is a
 /// model peelbit cannot print on, does not take the density or resolution, holds
 /// a different kind of roll, a label does not fit its head, or printing fails.
+#[allow(clippy::too_many_arguments)]
 fn print_labels(
     labels: &[Bitmap],
     selection: Option<&select::Selection>,
     label: &Label,
+    user: &user::Loaded,
     device: Option<&str>,
     density: Option<u8>,
     quiet: bool,
@@ -423,7 +466,11 @@ fn print_labels(
         Some(selection) => selection.pick(labels.len())?,
         None => (0..labels.len()).collect(),
     };
-    let mut printer = open_printer(device)?;
+    let target = user
+        .config
+        .resolve_printer(device, density, user.path.as_deref())?;
+    let mut printer = open_printer(&target.device)?;
+    let density = target.density;
     let id = printer.model_id()?;
     let (task, feed, density) = match niimbot::model(id) {
         Some(model) => {
@@ -507,14 +554,18 @@ fn print_labels(
 ///
 /// # Arguments
 ///
-/// * `device` - The printer.
+/// * `user` - Loaded user configuration.
+/// * `device` - The printer name, address or port, if given.
 /// * `json` - Print JSON instead of text.
 ///
 /// # Errors
 ///
 /// If the printer cannot be reached or does not answer.
-fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
-    let mut printer = open_printer(device)?;
+fn printer_info(user: &user::Loaded, device: Option<&str>, json: bool) -> Result<()> {
+    let target = user
+        .config
+        .resolve_printer(device, None, user.path.as_deref())?;
+    let mut printer = open_printer(&target.device)?;
     let info = printer.info()?;
     let roll = printer.roll().ok().flatten();
     let battery = info
@@ -625,17 +676,219 @@ fn default_config() -> Result<PathBuf> {
         })
 }
 
-/// Prints the label presets and the built-in pixel icons, as text or JSON.
+/// Prints configured printers and user config defaults, as text or JSON.
 ///
 /// # Arguments
 ///
+/// * `user` - Loaded user configuration.
 /// * `json` - Print JSON instead of text.
 ///
 /// # Errors
 ///
-/// If a built-in file is invalid.
-fn list(json: bool) -> Result<()> {
-    let presets = config::presets()?;
+/// If JSON serialization fails.
+fn show_printers(user: &user::Loaded, json: bool) -> Result<()> {
+    let default_name = user.config.default_printer_name();
+    let default_printer = user.config.printer.as_deref().or(default_name);
+    if json {
+        let printers: serde_json::Map<String, serde_json::Value> = user
+            .config
+            .printers
+            .iter()
+            .map(|(name, entry)| {
+                let value = serde_json::json!({
+                    "device": entry.device,
+                    "density": entry.density,
+                    "default": default_name == Some(name.as_str()),
+                });
+                (name.clone(), value)
+            })
+            .collect();
+        let value = serde_json::json!({
+            "ok": true,
+            "config": user.path,
+            "exists": user.exists,
+            "default_printer": default_printer,
+            "density": user.config.density,
+            "label": user.config.label,
+            "printers": printers,
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+        return Ok(());
+    }
+    let config_line = match &user.path {
+        Some(path) if user.exists => path.display().to_string(),
+        Some(path) => format!("{} (not created)", path.display()),
+        None => "unknown".into(),
+    };
+    println!("config    {config_line}");
+    if let Some(default) = default_printer {
+        println!("default   {default}");
+    }
+    if let Some(density) = user.config.density {
+        println!("density   {density}");
+    }
+    if let Some(label) = &user.config.label {
+        let desc = match label {
+            config::LabelSpec::Preset(name) => name.clone(),
+            config::LabelSpec::Table(t) => match (&t.preset, t.width_mm, t.height_mm) {
+                (Some(p), _, _) => format!("{p} (custom)"),
+                (None, Some(w), Some(h)) => format!("{w} x {h} mm"),
+                _ => "custom".into(),
+            },
+        };
+        println!("label     {desc}");
+    }
+    if user.config.printers.is_empty() {
+        println!("printers  none configured");
+    } else {
+        println!("printers");
+        let width = user
+            .config
+            .printers
+            .keys()
+            .map(String::len)
+            .max()
+            .unwrap_or(0);
+        for (name, entry) in &user.config.printers {
+            let mut tags = Vec::new();
+            if let Some(d) = entry.density {
+                tags.push(format!("density {d}"));
+            }
+            if default_name == Some(name.as_str()) {
+                tags.push("default".into());
+            }
+            if tags.is_empty() {
+                println!("  {name:<width$}  {}", entry.device);
+            } else {
+                println!("  {name:<width$}  {}  ({})", entry.device, tags.join(", "));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Saves or updates a named printer in the user config file.
+///
+/// # Arguments
+///
+/// * `name` - Short name for the printer.
+/// * `device` - Bluetooth address or serial port (optional when updating an existing printer).
+/// * `density` - Optional per-printer darkness.
+/// * `set_default` - Whether to mark this printer as the default.
+/// * `json` - Print JSON instead of text.
+///
+/// # Errors
+///
+/// If the user config cannot be loaded, the name or device is invalid, or writing fails.
+fn save_printer(
+    name: &str,
+    device: Option<&str>,
+    density: Option<u8>,
+    set_default: bool,
+    json: bool,
+) -> Result<()> {
+    let mut loaded = user::load_for_write()?;
+    let path = loaded
+        .path
+        .clone()
+        .ok_or_else(|| anyhow!("cannot determine user config path"))?;
+    // Ignore PEELBIT_PRINTER if it merely echoes the name of an existing printer being updated.
+    let device = match device {
+        Some(d) if d == name && loaded.config.printers.contains_key(name) => None,
+        other => other,
+    };
+    let saved = loaded
+        .config
+        .save_printer(name, device, density, set_default)?;
+    user::write(&path, &loaded.config)?;
+    if json {
+        let value = serde_json::json!({
+            "ok": true,
+            "config": path,
+            "name": saved.name,
+            "device": saved.device,
+            "density": saved.density,
+            "default": saved.default,
+            "updated": saved.updated,
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+        return Ok(());
+    }
+    let verb = if saved.updated { "updated" } else { "saved" };
+    let mut tags = Vec::new();
+    if let Some(d) = saved.density {
+        tags.push(format!("density {d}"));
+    }
+    if saved.default {
+        tags.push("default".into());
+    }
+    if tags.is_empty() {
+        println!(
+            "{verb} printer {} ({}) in {}",
+            saved.name,
+            saved.device,
+            path.display()
+        );
+    } else {
+        println!(
+            "{verb} printer {} ({}, {}) in {}",
+            saved.name,
+            saved.device,
+            tags.join(", "),
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Removes a named printer from the user config file.
+///
+/// # Arguments
+///
+/// * `name` - Name of the printer to remove.
+/// * `json` - Print JSON instead of text.
+///
+/// # Errors
+///
+/// If the config cannot be loaded, the name is unknown, or writing fails.
+fn remove_printer(name: &str, json: bool) -> Result<()> {
+    let mut loaded = user::load_for_write()?;
+    let path = loaded
+        .path
+        .clone()
+        .ok_or_else(|| anyhow!("cannot determine user config path"))?;
+    let removed = loaded.config.remove_printer(name)?;
+    user::write(&path, &loaded.config)?;
+    if json {
+        let value = serde_json::json!({
+            "ok": true,
+            "config": path,
+            "name": name,
+            "device": removed.device,
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+        return Ok(());
+    }
+    println!(
+        "removed printer {name} ({}) from {}",
+        removed.device,
+        path.display()
+    );
+    Ok(())
+}
+
+/// Prints the label presets and the built-in pixel icons, as text or JSON.
+///
+/// # Arguments
+///
+/// * `user` - Loaded user configuration, for custom presets.
+/// * `json` - Print JSON instead of text.
+///
+/// # Errors
+///
+/// If a built-in or user preset file is invalid.
+fn list(user: &user::Loaded, json: bool) -> Result<()> {
+    let presets = config::presets_with(&user.config.presets)?;
     let icons = icons::pixel_set(&IconOptions::default(), Path::new(""))?;
     let names: Vec<&str> = icons.keys().map(String::as_str).collect();
     if json {

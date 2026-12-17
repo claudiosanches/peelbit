@@ -13,9 +13,14 @@ const SKILL: &str = include_str!("../assets/skill.md");
 ///
 /// * `args` - Arguments, without `--json`.
 fn peelbit(args: &[&str]) -> serde_json::Value {
+    let empty_cfg = Path::new(env!("CARGO_TARGET_TMPDIR")).join("empty-config");
     let run = Command::new(env!("CARGO_BIN_EXE_peelbit"))
         .args(args)
         .arg("--json")
+        .env("XDG_CONFIG_HOME", &empty_cfg)
+        .env("APPDATA", &empty_cfg)
+        .env_remove("PEELBIT_CONFIG")
+        .env_remove("PEELBIT_PRINTER")
         .output()
         .unwrap();
     serde_json::from_slice(&run.stdout)

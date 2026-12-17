@@ -13,8 +13,8 @@ pub const PRESETS: &str = include_str!("../assets/presets.toml");
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// Label size and printer resolution.
-    pub label: LabelSpec,
+    /// Label size and printer resolution, or None to use the user config default.
+    pub label: Option<LabelSpec>,
     /// What goes in the cells, in order.
     pub items: Vec<Block>,
     /// How many times the item list repeats.
@@ -38,7 +38,7 @@ pub struct Config {
 }
 
 /// A label given as a preset name, or as a table that may start from a preset.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum LabelSpec {
     /// A preset name, as in `label = "niimbot-d110-30x12"`.
@@ -81,22 +81,29 @@ impl Paper {
 }
 
 /// Label fields as written in a config or preset. Unset fields come from the preset.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LabelTable {
     /// Preset to start from.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
     /// Printer resolution.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dpi: Option<f64>,
     /// Print head width, to warn about labels that print wider than it, and for --print.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub print_width_mm: Option<f64>,
     /// Label width.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub width_mm: Option<f64>,
     /// Label height.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub height_mm: Option<f64>,
     /// Blank border kept on every side.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub margin_mm: Option<f64>,
     /// Kind of label roll.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub paper: Option<Paper>,
 }
 
@@ -138,12 +145,26 @@ impl Label {
 }
 
 impl LabelSpec {
-    /// Merges the preset, if any, with the fields set here.
+    /// Merges the preset, if any, with the fields set here, using only built-in presets.
     ///
     /// # Errors
     ///
     /// If the preset is unknown or dpi, width_mm or height_mm is missing.
+    #[cfg(test)]
     pub fn resolve(&self) -> Result<Label> {
+        self.resolve_with(&presets()?)
+    }
+
+    /// Merges the preset, if any, with the fields set here.
+    ///
+    /// # Arguments
+    ///
+    /// * `presets` - Available presets by name (built-in plus user-defined).
+    ///
+    /// # Errors
+    ///
+    /// If the preset is unknown or dpi, width_mm or height_mm is missing.
+    pub fn resolve_with(&self, presets: &BTreeMap<String, LabelTable>) -> Result<Label> {
         let table = match self {
             LabelSpec::Preset(name) => LabelTable {
                 preset: Some(name.clone()),
@@ -152,8 +173,9 @@ impl LabelSpec {
             LabelSpec::Table(table) => table.clone(),
         };
         let base = match &table.preset {
-            Some(name) => presets()?
-                .remove(name)
+            Some(name) => presets
+                .get(name)
+                .cloned()
                 .ok_or_else(|| anyhow!("unknown label preset {name:?}, see --list"))?,
             None => LabelTable::default(),
         };
@@ -179,6 +201,98 @@ impl LabelSpec {
 /// If the built-in presets file is invalid.
 pub fn presets() -> Result<BTreeMap<String, LabelTable>> {
     toml::from_str(PRESETS).context("built-in presets")
+}
+
+/// Returns built-in presets merged with user-defined presets.
+///
+/// A user preset may set `preset` to start from a built-in preset (or another
+/// user preset) and override individual fields.
+///
+/// # Arguments
+///
+/// * `extra` - Custom presets from the user config file.
+///
+/// # Errors
+///
+/// If a built-in preset is invalid, or a custom preset references an unknown
+/// preset, forms a cycle, or misses required fields.
+pub fn presets_with(extra: &BTreeMap<String, LabelTable>) -> Result<BTreeMap<String, LabelTable>> {
+    let mut merged = presets()?;
+    if extra.is_empty() {
+        return Ok(merged);
+    }
+    let raw: BTreeMap<String, LabelTable> = merged
+        .iter()
+        .chain(extra.iter())
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    for name in extra.keys() {
+        let resolved = resolve_preset(name, &raw, &mut Vec::new())
+            .with_context(|| format!("presets.{name}"))?;
+        merged.insert(name.clone(), resolved);
+    }
+    Ok(merged)
+}
+
+/// Resolves one preset entry, expanding any `preset` parent chain and checking required fields.
+///
+/// # Arguments
+///
+/// * `name` - Preset name to resolve.
+/// * `all` - Unresolved preset definitions.
+/// * `stack` - Active chain, to detect cycles.
+///
+/// # Errors
+///
+/// If the chain loops, references an unknown preset, or omits required fields.
+fn resolve_preset(
+    name: &str,
+    all: &BTreeMap<String, LabelTable>,
+    stack: &mut Vec<String>,
+) -> Result<LabelTable> {
+    if stack.iter().any(|seen| seen == name) {
+        bail!("preset cycle involving {name:?}");
+    }
+    let table = all
+        .get(name)
+        .ok_or_else(|| anyhow!("unknown label preset {name:?}"))?;
+    stack.push(name.to_owned());
+    let base = match &table.preset {
+        Some(parent) => resolve_preset(parent, all, stack)?,
+        None => LabelTable::default(),
+    };
+    stack.pop();
+    let merged = LabelTable {
+        preset: None,
+        dpi: table.dpi.or(base.dpi),
+        print_width_mm: table.print_width_mm.or(base.print_width_mm),
+        width_mm: table.width_mm.or(base.width_mm),
+        height_mm: table.height_mm.or(base.height_mm),
+        margin_mm: table.margin_mm.or(base.margin_mm),
+        paper: table.paper.or(base.paper),
+    };
+    for (field, value) in [
+        ("dpi", merged.dpi),
+        ("width_mm", merged.width_mm),
+        ("height_mm", merged.height_mm),
+    ] {
+        match value {
+            Some(v) if v > 0.0 => {}
+            Some(_) => bail!("{field} must be positive"),
+            None => bail!("preset needs {field}, or a parent preset that sets it"),
+        }
+    }
+    if let Some(m) = merged.margin_mm
+        && m < 0.0
+    {
+        bail!("margin_mm cannot be negative");
+    }
+    if let Some(w) = merged.print_width_mm
+        && w <= 0.0
+    {
+        bail!("print_width_mm must be positive");
+    }
+    Ok(merged)
 }
 
 /// One block of content: an icon name, or a table of fields.
@@ -988,7 +1102,7 @@ mod tests {
             "items = ['a']\n[label]\npreset = 'niimbot-d110-30x12'\nmargin_mm = 1\n",
         )
         .unwrap();
-        let label = cfg.label.resolve().unwrap();
+        let label = cfg.label.unwrap().resolve().unwrap();
         assert_eq!((label.width_mm, label.margin_mm), (30.0, 1.0));
     }
 
@@ -1022,8 +1136,8 @@ mod tests {
         assert_eq!(lua_cfg.items, toml_cfg.items);
         assert_eq!(lua_cfg.grid.columns, 2);
         assert_eq!(
-            lua_cfg.label.resolve().unwrap(),
-            toml_cfg.label.resolve().unwrap()
+            lua_cfg.label.unwrap().resolve().unwrap(),
+            toml_cfg.label.unwrap().resolve().unwrap()
         );
     }
 
@@ -1111,7 +1225,7 @@ mod tests {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|e| e == "toml" || e == "lua") {
-                load(&path, None).unwrap().label.resolve().unwrap();
+                load(&path, None).unwrap().label.unwrap().resolve().unwrap();
             }
         }
     }

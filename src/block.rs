@@ -683,7 +683,7 @@ mod tests {
         let cfg: Config =
             toml::from_str(&format!("label = 'niimbot-d110-30x12'\nitems = [{item}]")).unwrap();
         cfg.items[0].validate("items[0]", false).unwrap();
-        let label = cfg.label.resolve().unwrap();
+        let label = cfg.label.as_ref().unwrap().resolve().unwrap();
         let font = Font::load("pixel", Path::new("")).unwrap();
         let icons = HashMap::new();
         let mut renderer = Renderer {
