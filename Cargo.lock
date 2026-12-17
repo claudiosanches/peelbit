@@ -908,15 +908,52 @@ name = "peelbit"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "barcoders",
  "clap",
  "clap_complete",
  "clap_mangen",
+ "libc",
+ "peelbit-niimbot",
+ "peelbit-protocol",
+ "peelbit-render",
+ "png",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "toml",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "peelbit-niimbot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "peelbit-protocol",
+ "serde",
+ "windows-sys 0.101.0",
+ "zbus",
+]
+
+[[package]]
+name = "peelbit-protocol"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+]
+
+[[package]]
+name = "peelbit-render"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "barcoders",
  "csv",
  "datamatrix",
  "flate2",
- "libc",
  "mlua",
+ "peelbit-protocol",
  "png",
  "qrcode",
  "resvg",
@@ -927,8 +964,6 @@ dependencies = [
  "toml",
  "unicode-normalization",
  "ureq",
- "windows-sys 0.101.0",
- "zbus",
 ]
 
 [[package]]

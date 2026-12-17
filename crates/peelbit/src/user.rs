@@ -6,10 +6,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+use peelbit_niimbot::link;
+use peelbit_render::config::{self, LabelSpec, LabelTable};
 use serde::{Deserialize, Serialize};
-
-use crate::config::{self, LabelSpec, LabelTable};
-use crate::link;
 
 /// Global user configuration.
 #[derive(Debug, Default, Deserialize, Serialize)]

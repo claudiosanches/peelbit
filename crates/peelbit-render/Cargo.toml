@@ -1,0 +1,30 @@
+[package]
+name = "peelbit-render"
+description = "Label config loader, layout engine and 1-bit PNG renderer for peelbit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+barcoders.workspace = true
+csv.workspace = true
+datamatrix.workspace = true
+flate2.workspace = true
+mlua.workspace = true
+peelbit-protocol.workspace = true
+png.workspace = true
+qrcode.workspace = true
+resvg.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+sha2.workspace = true
+toml.workspace = true
+unicode-normalization.workspace = true
+ureq.workspace = true
+
+[lints]
+workspace = true

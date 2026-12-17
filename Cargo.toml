@@ -1,16 +1,26 @@
-[package]
-name = "peelbit"
+[workspace]
+resolver = "3"
+members = [
+    "crates/peelbit-protocol",
+    "crates/peelbit-render",
+    "crates/peelbit-niimbot",
+    "crates/peelbit",
+]
+default-members = [
+    "crates/peelbit-protocol",
+    "crates/peelbit-render",
+    "crates/peelbit-niimbot",
+    "crates/peelbit",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
-description = "Print-ready label PNGs for thermal label printers, at the printer's exact resolution"
 license = "MIT"
 repository = "https://github.com/claudiosanches/peelbit"
-readme = "README.md"
-keywords = ["label", "sticker", "thermal-printer", "pixel-art", "niimbot"]
-categories = ["command-line-utilities", "multimedia::images"]
 
-[dependencies]
+[workspace.dependencies]
 anyhow = "1.0.105"
 barcoders = { version = "2.0.0", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
@@ -19,6 +29,7 @@ clap_mangen = "0.3.4"
 csv = "1.4.0"
 datamatrix = "0.3.3"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+libc = "0.2.191"
 mlua = { version = "0.12.3", features = ["lua54", "vendored", "serialize"] }
 png = "0.18.1"
 qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
@@ -30,15 +41,12 @@ sha2 = "0.11.3"
 toml = "1.2.3"
 unicode-normalization = "0.1.26"
 ureq = "3.6.0"
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
-
-[target.'cfg(target_os = "linux")'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Devices_Communication", "Win32_Foundation"] }
 zbus = { version = "6.7.0", default-features = false, features = ["default-rt", "proxy"] }
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_Devices_Communication", "Win32_Foundation"] }
+peelbit-protocol = { path = "crates/peelbit-protocol", version = "0.1.0" }
+peelbit-render = { path = "crates/peelbit-render", version = "0.1.0" }
+peelbit-niimbot = { path = "crates/peelbit-niimbot", version = "0.1.0" }
 
-[lints.clippy]
+[workspace.lints.clippy]
 missing_docs_in_private_items = "warn"

@@ -32,6 +32,7 @@ awk -v v="$version" -v d="$(date +%Y-%m-%d)" -v repo="$repo" -v link="$link" '
 mv CHANGELOG.md.tmp CHANGELOG.md
 awk -v v="$version" '
     !done && /^version = "/ { print "version = \"" v "\""; done = 1; next }
+    /^peelbit-[a-z]+ = \{ path = / { sub(/version = "[^"]*"/, "version = \"" v "\""); print; next }
     { print }' Cargo.toml >Cargo.toml.tmp
 mv Cargo.toml.tmp Cargo.toml
 cargo update --workspace --offline --quiet

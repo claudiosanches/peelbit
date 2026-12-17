@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use crate::bitmap::Bitmap;
 
 /// The pixel icons that ship with peelbit.
-pub const BUILTIN_ICONS: &str = include_str!("../assets/pixel-icons.toml");
+pub const BUILTIN_ICONS: &str = include_str!("../../../assets/pixel-icons.toml");
 
 /// A pixel art image, one flag per pixel.
 #[derive(Clone, Debug, PartialEq)]

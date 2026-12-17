@@ -26,13 +26,13 @@ help: ## List available targets
 all: build
 
 build: ## Build in debug mode
-	$(CARGO) build
+	$(CARGO) build --workspace
 
 build-release: ## Build in release mode
-	$(CARGO) build --release
+	$(CARGO) build --release -p peelbit
 
 check: ## Type-check without producing binaries
-	$(CARGO) check --all-targets
+	$(CARGO) check --workspace --all-targets
 
 # ── Format ────────────────────────────────────────────────────────────────────
 
@@ -45,14 +45,14 @@ fmt-check: ## Check Rust formatting
 # ── Lint ──────────────────────────────────────────────────────────────────────
 
 clippy: ## Run Clippy across all targets
-	$(CARGO) clippy --all-targets -- -D warnings
+	$(CARGO) clippy --workspace --all-targets -- -D warnings
 
 lint: fmt-check clippy ## Run formatting check and Clippy
 
 # ── Test ──────────────────────────────────────────────────────────────────────
 
 test: ## Run tests
-	$(CARGO) test
+	$(CARGO) test --workspace
 
 # ── Dependency checks ─────────────────────────────────────────────────────────
 
@@ -69,10 +69,10 @@ ci: lint test ## Run full CI check (lint, test)
 # ── Labels ────────────────────────────────────────────────────────────────────
 
 run: ## Render CONFIG (default: peelbit.toml or peelbit.lua)
-	$(CARGO) run --release --quiet -- $(CONFIG)
+	$(CARGO) run --release --quiet -p peelbit -- $(CONFIG)
 
 list: ## List label presets and pixel icons
-	$(CARGO) run --release --quiet -- --list
+	$(CARGO) run --release --quiet -p peelbit -- --list
 
 examples: build-release ## Render every example into out/<name>
 	@for f in $(EXAMPLES); do \
@@ -117,7 +117,7 @@ install-skill: ## Install the AI assistant skill into SKILL_DIR (default ~/.clau
 	install -Dm644 assets/skill.md "$(SKILL_DIR)/SKILL.md"
 
 install-cargo: ## Install peelbit with cargo into ~/.cargo/bin
-	$(CARGO) install --locked --path .
+	$(CARGO) install --locked --path crates/peelbit
 
 uninstall-cargo: ## Remove the cargo-installed peelbit
 	$(CARGO) uninstall peelbit

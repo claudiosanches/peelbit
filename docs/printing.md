@@ -144,6 +144,6 @@ The protocol is shared across Niimbot printers, but the print sequence differs b
 | D110M_V4 | D110-M (protocol v4), D11-H, C1, EP1C | narrow, turned |
 | D110M_V4 | B21 Pro, B1 Pro | wide, as drawn |
 
-The `D110M_V4` sequence has been verified on a D110-M over BLE. The other sequences have not been tried on hardware yet. The D11, D11S, B21, B21 L2B and H1S need other sequences, and peelbit stops with an error on them. A model it does not know prints with the D110's sequence, with a warning. Adding a model or a sequence happens in [src/niimbot.rs](https://github.com/claudiosanches/peelbit/blob/main/src/niimbot.rs).
+The `D110M_V4` sequence has been verified on a D110-M over BLE. The other sequences have not been tried on hardware yet. The D11, D11S, B21, B21 L2B and H1S need other sequences, and peelbit stops with an error on them. A model it does not know prints with the D110's sequence, with a warning. Adding a model or a sequence happens in [crates/peelbit-niimbot/src/protocol.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-niimbot/src/protocol.rs).
 
 For another printer's label size and resolution, set them in the config's [label](config.md#label) table.

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 /// The skill's text.
-const SKILL: &str = include_str!("../assets/skill.md");
+const SKILL: &str = include_str!("../../../assets/skill.md");
 
 /// Runs peelbit and parses its JSON output.
 ///

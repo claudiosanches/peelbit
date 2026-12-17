@@ -26,35 +26,37 @@ peelbit is a single Rust binary. It needs Rust 1.89 or newer. Lua 5.4 is compile
 
 ## How a run works
 
-1. [config.rs](https://github.com/claudiosanches/peelbit/blob/main/src/config.rs) reads TOML, or runs the Lua script, into the schema, then checks every block.
-2. The label preset is resolved into a size and resolution, and [layout.rs](https://github.com/claudiosanches/peelbit/blob/main/src/layout.rs) splits the label into cells.
+1. [config.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/src/config.rs) reads TOML, or runs the Lua script, into the schema, then checks every block.
+2. The label preset is resolved into a size and resolution, and [layout.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/src/layout.rs) splits the label into cells.
 3. Icons are loaded and the font is opened, once for the run.
-4. [block.rs](https://github.com/claudiosanches/peelbit/blob/main/src/block.rs) draws each distinct item into its cell size, walking the block tree: rows and columns, borders, tables, and the leaves from [text.rs](https://github.com/claudiosanches/peelbit/blob/main/src/text.rs), [icons.rs](https://github.com/claudiosanches/peelbit/blob/main/src/icons.rs), [codes.rs](https://github.com/claudiosanches/peelbit/blob/main/src/codes.rs) and [image.rs](https://github.com/claudiosanches/peelbit/blob/main/src/image.rs).
-5. [main.rs](https://github.com/claudiosanches/peelbit/blob/main/src/main.rs) fills the labels with items, `layout.rs` centers each in its cell and draws the cut marks, and [output.rs](https://github.com/claudiosanches/peelbit/blob/main/src/output.rs) writes the PNGs and the preview.
-6. With `--print`, each label is turned to the print head and sent by [niimbot.rs](https://github.com/claudiosanches/peelbit/blob/main/src/niimbot.rs) over [link.rs](https://github.com/claudiosanches/peelbit/blob/main/src/link.rs).
+4. [block.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/src/block.rs) draws each distinct item into its cell size, walking the block tree: rows and columns, borders, tables, and the leaves from [text.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/src/text.rs), [icons.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/src/icons.rs), [codes.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/src/codes.rs) and [image.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/src/image.rs).
+5. [main.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit/src/main.rs) fills the labels with items, `layout.rs` centers each in its cell and draws the cut marks, and [output.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/src/output.rs) writes the PNGs and the preview.
+6. With `--print`, each label is turned to the print head and sent by [protocol.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-niimbot/src/protocol.rs) over [link.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-niimbot/src/link.rs).
 
-Everything is drawn into a [Bitmap](https://github.com/claudiosanches/peelbit/blob/main/src/bitmap.rs): one byte per printer dot, 0 for blank and 255 for ink, so layout works in whole dots from the start.
+Everything is drawn into a [Bitmap](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-protocol/src/bitmap.rs): one byte per printer dot, 0 for blank and 255 for ink, so layout works in whole dots from the start.
 
-| File | |
-| --- | --- |
-| `main.rs` | Command line, the run, summary and JSON, output file names |
-| `user.rs` | User config file (`config.toml`), named printers, defaults and custom presets |
-| `config.rs` | Config schema, validation, Lua, presets |
-| `layout.rs` | Cell grid, placing items in cells, cut marks |
-| `block.rs` | Block tree layout: rows, columns, borders, reverse video, tables, lines |
-| `text.rs` | Pixel and outline fonts, accent composition |
-| `pixel.rs` | Text grid parsing for pixel icons and fonts |
-| `icons.rs`, `svg.rs` | Icon sources, SVG rendering, suggestions for unknown icon names |
-| `npm.rs` | Pinned npm packages for icon sets: download, SHA-512 check, cache, tarball reading |
-| `image.rs` | PNG loading, resampling, dithering |
-| `codes.rs` | QR codes, Data Matrix codes, barcodes |
-| `bitmap.rs` | The bitmap and its drawing operations |
-| `output.rs` | Label PNGs and the preview |
-| `ble.rs` | Bluetooth Low Energy (GATT) link and BlueZ discovery on Linux |
-| `link.rs` | Bluetooth RFCOMM and BLE on Linux, serial ports on Unix and Windows |
-| `scan.rs` | Bluetooth discovery for `--scan` on Linux |
-| `select.rs` | The label lists of `--labels` |
-| `niimbot.rs` | Niimbot protocol and print job |
+The Cargo workspace splits into four crates under `crates/`:
+
+| Crate | File | |
+| --- | --- | --- |
+| `peelbit-protocol` | `lib.rs`, `bitmap.rs` | Shared `PrinterDriver` and `Link` traits, `Bitmap`, `Paper`, `Feed`, `to_head` |
+| `peelbit-render` | `config.rs` | Config schema, validation, Lua, presets |
+| `peelbit-render` | `layout.rs` | Cell grid, placing items in cells, cut marks |
+| `peelbit-render` | `block.rs` | Block tree layout: rows, columns, borders, reverse video, tables, lines |
+| `peelbit-render` | `text.rs` | Pixel and outline fonts, accent composition |
+| `peelbit-render` | `pixel.rs` | Text grid parsing for pixel icons and fonts |
+| `peelbit-render` | `icons.rs`, `svg.rs` | Icon sources, SVG rendering, suggestions for unknown icon names |
+| `peelbit-render` | `npm.rs` | Pinned npm packages for icon sets: download, SHA-512 check, cache, tarball reading |
+| `peelbit-render` | `image.rs` | PNG loading, resampling, dithering |
+| `peelbit-render` | `codes.rs` | QR codes, Data Matrix codes, barcodes |
+| `peelbit-render` | `output.rs` | Label PNGs and the preview |
+| `peelbit-niimbot` | `protocol.rs` | Niimbot protocol and print job |
+| `peelbit-niimbot` | `ble.rs` | Bluetooth Low Energy (GATT) link and BlueZ discovery on Linux |
+| `peelbit-niimbot` | `link.rs` | Bluetooth RFCOMM and BLE on Linux, serial ports on Unix and Windows |
+| `peelbit-niimbot` | `scan.rs` | Bluetooth discovery for `--scan` on Linux |
+| `peelbit` | `main.rs` | Command line, the run, summary and JSON, output file names |
+| `peelbit` | `user.rs` | User config file (`config.toml`), named printers, defaults and custom presets |
+| `peelbit` | `select.rs` | The label lists of `--labels` |
 
 The built-in presets, pixel icons and pixel font are in [assets](https://github.com/claudiosanches/peelbit/tree/main/assets) and compiled into the binary.
 
@@ -69,7 +71,7 @@ The built-in presets, pixel icons and pixel font are in [assets](https://github.
 
 ## Checking a change
 
-Tests cover the layout rules, the encoders and the protocol framing. [tests/examples.rs](https://github.com/claudiosanches/peelbit/blob/main/tests/examples.rs) renders every example and fails if any differs, dot for dot, from its image in `demo/`. [tests/skill.rs](https://github.com/claudiosanches/peelbit/blob/main/tests/skill.rs) renders every config in the AI skill and fails on an error or a warning, or a preset the skill does not name. Some things need a look as well:
+Tests cover the layout rules, the encoders and the protocol framing. [examples.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit/tests/examples.rs) renders every example and fails if any differs, dot for dot, from its image in `demo/`. [skill.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit/tests/skill.rs) renders every config in the AI skill and fails on an error or a warning, or a preset the skill does not name. Some things need a look as well:
 
 - **Rendering.** When the examples test fails, run `make demo`, then look at the images git reports as changed. Commit them with the change if the new output is right.
 - **Codes.** A code can render and still not scan. Decode the label PNGs with a reader such as [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp). The PNGs are transparent, so put them on white first, and enlarge them so each module is several pixels:

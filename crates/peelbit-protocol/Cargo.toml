@@ -1,0 +1,15 @@
+[package]
+name = "peelbit-protocol"
+description = "Shared thermal label printer traits, raster bitmap and media types for peelbit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

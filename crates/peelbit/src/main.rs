@@ -1,22 +1,6 @@
 //! peelbit: print-ready label PNGs for thermal label printers.
 
-mod bitmap;
-mod ble;
-mod block;
-mod codes;
-mod config;
-mod icons;
-mod image;
-mod layout;
-mod link;
-mod niimbot;
-mod npm;
-mod output;
-mod pixel;
-mod scan;
 mod select;
-mod svg;
-mod text;
 mod user;
 
 use std::collections::HashMap;
@@ -25,15 +9,16 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{CommandFactory, Parser, ValueHint};
+use peelbit_niimbot::{self as niimbot, link, scan};
+use peelbit_protocol::Bitmap;
+use peelbit_render::block::{IconKey, Renderer, icon_key};
+use peelbit_render::config::{self, Block, Config, Graphic, IconOptions, Kind, Label};
+use peelbit_render::layout::Layout;
+use peelbit_render::text::Font;
+use peelbit_render::{icons, output};
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
-
-use crate::bitmap::Bitmap;
-use crate::block::{IconKey, Renderer, icon_key};
-use crate::config::{Block, Config, Graphic, IconOptions, Kind, Label};
-use crate::layout::Layout;
-use crate::text::Font;
 
 /// Lays out icons, text, QR codes, barcodes and tables on labels and writes them as
 /// PNGs at the printer's exact resolution.
@@ -104,7 +89,7 @@ struct Cli {
 }
 
 /// The skill that `--skill` prints.
-const SKILL: &str = include_str!("../assets/skill.md");
+const SKILL: &str = include_str!("../../../assets/skill.md");
 
 /// What a run produced, printed as text or JSON.
 #[derive(Serialize)]

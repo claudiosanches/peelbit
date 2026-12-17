@@ -2,17 +2,12 @@
 //! (GATT) on Linux, or a serial port, which is also how a paired Bluetooth
 //! printer shows up on macOS and Windows.
 
-use std::io::{Read, Write};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+pub use peelbit_protocol::Link;
 
 use crate::ble;
-
-/// A two-way byte stream to a printer, with reads that time out.
-pub trait Link: Read + Write {}
-
-impl<T: Read + Write> Link for T {}
 
 /// How long a read waits for data before returning nothing.
 const READ_TIMEOUT: Duration = Duration::from_millis(100);

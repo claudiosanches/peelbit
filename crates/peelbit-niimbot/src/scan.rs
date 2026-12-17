@@ -2,31 +2,9 @@
 //! Linux only, through BlueZ on the system D-Bus.
 
 use anyhow::Result;
-use serde::Serialize;
+pub use peelbit_protocol::{FoundPrinter as Found, ScanResult as Scan};
 
-use crate::niimbot::MODELS;
-
-/// A printer found nearby.
-#[derive(Debug, Serialize)]
-pub struct Found {
-    /// Its Bluetooth address, as in `AA:BB:CC:DD:EE:FF`.
-    pub address: String,
-    /// The name it gave.
-    pub name: String,
-    /// The model its name starts with.
-    pub model: &'static str,
-    /// Bluetooth transport: `ble`, `classic`, or `bluetooth`.
-    pub transport: &'static str,
-}
-
-/// What a scan found.
-#[derive(Debug, Serialize)]
-pub struct Scan {
-    /// Niimbot printers, by name.
-    pub printers: Vec<Found>,
-    /// How many other devices answered.
-    pub others: usize,
-}
+use crate::protocol::MODELS;
 
 /// Returns the model a device's name starts with, as Niimbot printers name
 /// themselves: the model, a dash, and a serial number, as in `D110-H1234`.

@@ -4,10 +4,9 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
-
-use crate::bitmap::Bitmap;
-use crate::config::Paper;
-use crate::link::Link;
+use peelbit_protocol::{
+    Bitmap, Capabilities, Feed, Link, Paper, PrinterDriver, PrinterInfo as Info, Roll, Stopped,
+};
 
 /// How long a request waits for its response.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -35,15 +34,6 @@ pub enum Task {
     /// 9-byte job start, 13-byte page size without page-start, and a single
     /// status poll after all pages.
     D110mV4,
-}
-
-/// How a printer's head meets the label.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Feed {
-    /// The head spans the label's short side: wide labels turn a quarter clockwise.
-    Left,
-    /// The head spans the label's width: labels print as drawn, top first.
-    Top,
 }
 
 /// A printer model, from the NiimBlue model table.
@@ -137,6 +127,18 @@ pub fn model(id: u32) -> Option<&'static Model> {
 }
 
 impl Model {
+    /// Converts this model entry into shared [`Capabilities`].
+    pub fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            name: self.name,
+            feed: self.feed,
+            dpi: self.dpi,
+            max_density: self.max_density,
+            default_density: self.density,
+            paper: self.paper,
+        }
+    }
+
     /// Returns the print sequence for this model and negotiated protocol version.
     ///
     /// Newer D110-M firmware speaks protocol version 4 (`D110mV4`), while older
@@ -208,83 +210,40 @@ impl Packet {
     }
 }
 
-/// What the printer reports about itself.
-#[derive(Debug, Default)]
-pub struct Info {
-    /// Model number.
-    pub model: Option<u32>,
-    /// Battery level, 0 to 4 for empty to full.
-    pub battery: Option<u32>,
-    /// Firmware version.
-    pub firmware: Option<f64>,
-    /// Hardware version.
-    pub hardware: Option<f64>,
-    /// Serial number.
-    pub serial: Option<String>,
-}
-
-/// The label roll in the printer, as its RFID tag describes it.
-#[derive(Debug, PartialEq)]
-pub struct Roll {
-    /// The printer's code for the kind of roll.
-    pub code: u8,
-    /// The kind of roll, or None for a code peelbit does not know.
-    pub paper: Option<Paper>,
-    /// Labels on a full roll.
-    pub total: u16,
-    /// Labels printed from it so far.
-    pub used: u16,
-    /// The roll's barcode.
-    pub barcode: String,
-    /// The tag's serial number.
-    pub serial: String,
-}
-
-/// A print job that failed.
-#[derive(Debug)]
-pub struct Stopped {
-    /// Labels the printer reported done before the failure.
-    pub printed: usize,
-    /// What went wrong.
-    pub error: anyhow::Error,
-}
-
-impl Roll {
-    /// Reads the tag data the printer sends: an 8 byte id, the barcode and serial
-    /// as length-prefixed strings, the label counts and the kind of roll.
-    ///
-    /// Returns None when the printer found no tag.
-    ///
-    /// # Arguments
-    ///
-    /// * `data` - The reply's data.
-    ///
-    /// # Errors
-    ///
-    /// If the data ends early.
-    fn parse(data: &[u8]) -> Result<Option<Roll>> {
-        if data.len() <= 1 {
-            return Ok(None);
-        }
-        let short = || anyhow!("short roll tag from the printer");
-        let mut rest = data.get(8..).ok_or_else(short)?;
-        let mut text = || -> Result<String> {
-            let (&len, tail) = rest.split_first().ok_or_else(short)?;
-            let bytes = tail.get(..len as usize).ok_or_else(short)?;
-            rest = &tail[len as usize..];
-            Ok(String::from_utf8_lossy(bytes).into_owned())
-        };
-        let (barcode, serial) = (text()?, text()?);
-        let tail = rest.get(..5).ok_or_else(short)?;
-        Ok(Some(Roll {
-            code: tail[4],
-            paper: paper_of(tail[4]),
-            total: u16::from_be_bytes([tail[0], tail[1]]),
-            used: u16::from_be_bytes([tail[2], tail[3]]),
-            barcode,
-            serial,
-        }))
+/// Reads the tag data the printer sends: an 8 byte id, the barcode and serial
+/// as length-prefixed strings, the label counts and the kind of roll.
+///
+/// Returns None when the printer found no tag.
+///
+/// # Arguments
+///
+/// * `data` - The reply's data.
+///
+/// # Errors
+///
+/// If the data ends early.
+fn parse_roll(data: &[u8]) -> Result<Option<Roll>> {
+    if data.len() <= 1 {
+        return Ok(None);
     }
+    let short = || anyhow!("short roll tag from the printer");
+    let mut rest = data.get(8..).ok_or_else(short)?;
+    let mut text = || -> Result<String> {
+        let (&len, tail) = rest.split_first().ok_or_else(short)?;
+        let bytes = tail.get(..len as usize).ok_or_else(short)?;
+        rest = &tail[len as usize..];
+        Ok(String::from_utf8_lossy(bytes).into_owned())
+    };
+    let (barcode, serial) = (text()?, text()?);
+    let tail = rest.get(..5).ok_or_else(short)?;
+    Ok(Some(Roll {
+        code: tail[4],
+        paper: paper_of(tail[4]),
+        total: u16::from_be_bytes([tail[0], tail[1]]),
+        used: u16::from_be_bytes([tail[2], tail[3]]),
+        barcode,
+        serial,
+    }))
 }
 
 /// A connected printer.
@@ -480,7 +439,7 @@ impl Printer {
     /// If the printer does not read tags, the link fails, or the reply is malformed.
     pub fn roll(&mut self) -> Result<Option<Roll>> {
         self.send(0x1a, &[1])?;
-        Roll::parse(&self.wait_for(0x1b, TAG_TIMEOUT)?.data)
+        parse_roll(&self.wait_for(0x1b, TAG_TIMEOUT)?.data)
     }
 
     /// Prints pages, once each.
@@ -670,6 +629,41 @@ impl Printer {
     }
 }
 
+impl PrinterDriver for Printer {
+    fn info(&mut self) -> Result<Info> {
+        Printer::info(self)
+    }
+
+    fn roll(&mut self) -> Result<Option<Roll>> {
+        Printer::roll(self)
+    }
+
+    fn capabilities(&mut self) -> Result<Option<Capabilities>> {
+        let id = self.model_id()?;
+        Ok(model(id).map(Model::capabilities))
+    }
+
+    fn print_pages(
+        &mut self,
+        paper: Paper,
+        pages: &[Bitmap],
+        density: u8,
+        progress: &mut dyn FnMut(usize),
+    ) -> std::result::Result<(), Stopped> {
+        let id = self
+            .model_id()
+            .map_err(|error| Stopped { printed: 0, error })?;
+        let task = match model(id) {
+            Some(m) => m.task_for(self.protocol_version).ok_or_else(|| Stopped {
+                printed: 0,
+                error: anyhow!("peelbit cannot print on the {} yet", m.name),
+            })?,
+            None => Task::D110,
+        };
+        self.print(task, paper, pages, density, progress)
+    }
+}
+
 /// Decodes the protocol version from a `PrinterStatusData` (`0xb5`) reply.
 ///
 /// # Arguments
@@ -749,60 +743,6 @@ fn rows_of(page: &Bitmap) -> impl Iterator<Item = (u16, Vec<u8>)> + '_ {
     })
 }
 
-/// Turns a label so its rows run across the print head, and centers it there.
-///
-/// On a `Left` printer a label wider than it is tall is turned a quarter
-/// clockwise, so its left edge prints first and its short side runs across the
-/// head. A `Top` printer prints labels as drawn. A label wider than the head, such
-/// as a 14 mm label on a 12 mm head, prints its middle, and its edges must be
-/// blank. Pages are a whole number of bytes wide.
-///
-/// # Arguments
-///
-/// * `label` - The label as laid out.
-/// * `head` - Print head width in dots.
-/// * `feed` - How the head meets the label.
-///
-/// # Errors
-///
-/// If the label has ink where the head cannot print.
-pub fn to_head(label: &Bitmap, head: u32, feed: Feed) -> Result<Bitmap> {
-    let turn = feed == Feed::Left && label.width > label.height;
-    let (across, rows) = match turn {
-        true => (label.height, label.width),
-        false => (label.width, label.height),
-    };
-    // The dot `a` dots across the head on printed row `r`.
-    let dot = |a: u32, r: u32| match turn {
-        true => label.get(r, label.height - 1 - a),
-        false => label.get(a, r),
-    };
-    let used = across.min(head);
-    let skip = (across - used) / 2;
-    let outside = (0..rows).any(|r| {
-        (0..skip)
-            .chain(skip + used..across)
-            .any(|a| dot(a, r) >= 128)
-    });
-    if outside {
-        bail!(
-            "the label is {} x {} dots and the print head prints the middle {head} \
-             across it: keep the edges blank with a larger margin_mm",
-            label.width,
-            label.height
-        );
-    }
-    let width = head.next_multiple_of(8);
-    let pad = (width - used) / 2;
-    let mut page = Bitmap::new(width, rows);
-    for r in 0..rows {
-        for a in 0..used {
-            page.data[(r * width + pad + a) as usize] = dot(skip + a, r);
-        }
-    }
-    Ok(page)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -851,47 +791,6 @@ mod tests {
         page.fill_rect(9, 0, 1, 1, 255);
         let rows: Vec<_> = rows_of(&page).collect();
         assert_eq!(rows, vec![(0, vec![0x80, 0x40])]);
-    }
-
-    #[test]
-    fn wide_labels_turn_clockwise() {
-        // A 10 x 2 label with its top left dot inked, on a 4 dot head.
-        let mut label = Bitmap::new(10, 2);
-        label.fill_rect(0, 0, 1, 1, 255);
-        let page = to_head(&label, 4, Feed::Left).unwrap();
-        // Widened to a whole byte.
-        assert_eq!((page.width, page.height), (8, 10));
-        // The left column prints first, read from the bottom up, centered.
-        assert_eq!(page.get(3, 0), 0);
-        assert_eq!(page.get(4, 0), 255);
-        let mut full = Bitmap::new(16, 16);
-        full.fill_rect(0, 0, 16, 16, 255);
-        assert!(to_head(&full, 4, Feed::Left).is_err());
-    }
-
-    #[test]
-    fn labels_wider_than_the_head_print_their_middle() {
-        // A 10 x 6 label on a 4 dot head: the middle 4 of its 6 rows print.
-        let mut label = Bitmap::new(10, 6);
-        label.fill_rect(0, 1, 1, 1, 255);
-        let page = to_head(&label, 4, Feed::Left).unwrap();
-        assert_eq!((page.width, page.height), (8, 10));
-        // Row 1 is the last of the middle four across the head, centered at 2.
-        assert_eq!(page.get(5, 0), 255);
-        assert_eq!(page.data.iter().filter(|&&v| v >= 128).count(), 1);
-        label.fill_rect(0, 0, 1, 1, 255);
-        assert!(to_head(&label, 4, Feed::Left).is_err());
-    }
-
-    #[test]
-    fn top_fed_labels_print_as_drawn() {
-        let mut label = Bitmap::new(6, 2);
-        label.fill_rect(0, 0, 1, 1, 255);
-        let page = to_head(&label, 6, Feed::Top).unwrap();
-        // Widened to a whole byte and centered.
-        assert_eq!((page.width, page.height), (8, 2));
-        assert_eq!(page.get(1, 0), 255);
-        assert!(to_head(&label, 4, Feed::Top).is_err());
     }
 
     #[test]

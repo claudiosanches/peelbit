@@ -7,7 +7,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 /// The label presets that ship with peelbit.
-pub const PRESETS: &str = include_str!("../assets/presets.toml");
+pub const PRESETS: &str = include_str!("../../../assets/presets.toml");
 
 /// A whole config file.
 #[derive(Debug, Deserialize)]
@@ -47,38 +47,7 @@ pub enum LabelSpec {
     Table(LabelTable),
 }
 
-/// The kind of label roll, which tells the printer how to find where each label starts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Paper {
-    /// Labels separated by gaps.
-    #[default]
-    Gaps,
-    /// Clear labels separated by gaps.
-    Transparent,
-    /// NiimBlue's type 2, "Black", whose meaning it does not know.
-    Black,
-    /// Labels separated by gaps, with black marks as well.
-    BlackMarkGap,
-    /// A continuous roll, cut by hand.
-    Continuous,
-    /// Heat shrink tube.
-    HeatShrinkTube,
-}
-
-impl Paper {
-    /// The name used in configs, as in `paper = "transparent"`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Paper::Gaps => "gaps",
-            Paper::Transparent => "transparent",
-            Paper::Black => "black",
-            Paper::BlackMarkGap => "black-mark-gap",
-            Paper::Continuous => "continuous",
-            Paper::HeatShrinkTube => "heat-shrink-tube",
-        }
-    }
-}
+pub use peelbit_protocol::Paper;
 
 /// Label fields as written in a config or preset. Unset fields come from the preset.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -1221,7 +1190,12 @@ mod tests {
 
     #[test]
     fn example_configs_load() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("examples");
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|e| e == "toml" || e == "lua") {

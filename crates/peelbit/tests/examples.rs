@@ -37,7 +37,11 @@ fn configs(root: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn examples_match_their_previews() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("examples");
     let mut differ = Vec::new();
     for config in configs(root) {

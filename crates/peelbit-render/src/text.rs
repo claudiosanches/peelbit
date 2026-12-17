@@ -14,7 +14,7 @@ use crate::bitmap::Bitmap;
 use crate::pixel::{self, Grid};
 
 /// The pixel font that ships with peelbit.
-pub const BUILTIN_FONT: &str = include_str!("../assets/pixel-font.toml");
+pub const BUILTIN_FONT: &str = include_str!("../../../assets/pixel-font.toml");
 
 /// Pixel rows from the top of a capital letter to the baseline.
 const CAP_ROWS: u32 = 7;
