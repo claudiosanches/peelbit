@@ -114,7 +114,7 @@ The item gets its whole cell, and the result is centered in it. A block that end
 - That span is the whole space when the row or column is the item, or sits inside a border or inverted box. When it is nested in another row or column, the span is its largest block, so the codes beside it keep their room.
 - In a row or column, fixed blocks are drawn first. Images, codes, blocks with `grow`, and rows or columns that hold any of them split the space left over equally. Images and 2D codes with `size_mm` stay fixed. A `grow` block keeps its whole share, with its content centered.
 - A `line` spans the other blocks of its row or column.
-- A block with `rotate = 90` or `270` is laid out in its space with the width and height swapped, then turned with its border and padding. It follows the rules above in that frame: a turned barcode runs along the height, and a turned block with a border spans a row's height and wraps its content across.
+- A block with `rotate = 90` or `270` is laid out in its space with the width and height swapped, then turned with its border and padding. `align` and caption `position` apply before the turn. It follows the rules above in that frame: a turned barcode runs along the height, and a turned block with a border spans a row's height and wraps its content across.
 - In a table, each column is as wide as its widest cell. Cells in a row share a baseline, and every row leaves room for descenders, so one-line rows are the same height. Short rows get empty cells.
 
 ### Examples

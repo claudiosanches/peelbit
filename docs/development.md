@@ -14,6 +14,7 @@ peelbit is a single Rust binary. It needs Rust 1.89 or newer. Lua 5.4 is compile
 | `make ci` | `lint` and `test`, as before a commit |
 | `make fmt` | Format the code |
 | `make audit` | Check dependencies for security advisories, with `cargo audit` |
+| `make deny` | Check advisories, licenses, bans and sources, with `cargo deny` |
 | `make run CONFIG=file` | Render a config |
 | `make examples` | Render every example into `out/NAME` |
 | `make demo` | Render every example and update the images in `demo/` |

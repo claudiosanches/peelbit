@@ -105,7 +105,7 @@ A block is an icon name such as `"mic_off"`, or a table with one content field:
 - In a row or column, fixed blocks go first. Images, codes, `grow` blocks, and rows or columns holding them split the rest equally.
 - A `border` or `invert` block that is the item fills the cell. In a row it spans the row's height, in a column the column's width.
 - Table columns are as wide as their widest cell.
-- A block with `rotate = 90` or `270` is laid out with its space's sides swapped, then turned. A turned barcode runs along the height. A turned `invert` block in a row makes a sideways tab the row's height.
+- A block with `rotate = 90` or `270` is laid out with its space's sides swapped, then turned (`align` and caption `position` apply before the turn). A turned barcode runs along the height. A turned `invert` block in a row makes a sideways tab the row's height.
 
 ### grid
 
