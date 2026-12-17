@@ -11,8 +11,9 @@ mod linux {
     use std::time::{Duration, Instant};
 
     use anyhow::{Context, Result, anyhow, bail};
-    use zbus::blocking::{Connection, Proxy};
-    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+    use zbus::{
+        Connection, ObjectPath, OwnedFd as ZbusFd, OwnedObjectPath, OwnedVariant, Proxy, Variant,
+    };
 
     use crate::link::Link;
 
@@ -33,7 +34,7 @@ mod linux {
     const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
 
     /// BlueZ ObjectManager tree: object path -> interface name -> property map.
-    type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
+    type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>>;
 
     /// A Bluetooth device reported by BlueZ.
     pub struct Device {
@@ -123,10 +124,12 @@ mod linux {
     /// # Errors
     ///
     /// If BlueZ is not running or rejects the request.
-    fn objects(conn: &Connection) -> Result<Objects> {
-        let proxy = Proxy::new(conn, "org.bluez", "/", "org.freedesktop.DBus.ObjectManager")?;
+    async fn objects(conn: &Connection) -> Result<Objects> {
+        let proxy =
+            Proxy::new(conn, "org.bluez", "/", "org.freedesktop.DBus.ObjectManager").await?;
         proxy
             .call("GetManagedObjects", &())
+            .await
             .context("querying BlueZ")
     }
 
@@ -136,7 +139,7 @@ mod linux {
     ///
     /// * `props` - Interface properties.
     /// * `key` - Property name.
-    fn prop_str(props: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
+    fn prop_str(props: &HashMap<String, OwnedVariant>, key: &str) -> Option<String> {
         props
             .get(key)
             .and_then(|v| <&str>::try_from(v).ok())
@@ -149,7 +152,7 @@ mod linux {
     ///
     /// * `props` - Interface properties.
     /// * `key` - Property name.
-    fn prop_bool(props: &HashMap<String, OwnedValue>, key: &str) -> bool {
+    fn prop_bool(props: &HashMap<String, OwnedVariant>, key: &str) -> bool {
         props
             .get(key)
             .and_then(|v| bool::try_from(v).ok())
@@ -162,7 +165,7 @@ mod linux {
     ///
     /// * `props` - Interface properties.
     /// * `key` - Property name.
-    fn prop_strings(props: &HashMap<String, OwnedValue>, key: &str) -> Vec<String> {
+    fn prop_strings(props: &HashMap<String, OwnedVariant>, key: &str) -> Vec<String> {
         props
             .get(key)
             .and_then(|v| Vec::<String>::try_from(v.try_clone().ok()?).ok())
@@ -220,8 +223,8 @@ mod linux {
     /// # Errors
     ///
     /// If discovery fails for a reason other than already being in progress.
-    fn start_discovery(adapter: &Proxy<'_>) -> Result<bool> {
-        match adapter.call::<_, _, ()>("StartDiscovery", &()) {
+    async fn start_discovery(adapter: &Proxy<'_>) -> Result<bool> {
+        match adapter.call::<_, _, ()>("StartDiscovery", &()).await {
             Ok(()) => Ok(true),
             Err(zbus::Error::MethodError(name, ..))
                 if name.as_str() == "org.bluez.Error.InProgress" =>
@@ -238,20 +241,22 @@ mod linux {
     ///
     /// * `address` - Bluetooth address, as in `AA:BB:CC:DD:EE:FF`.
     pub fn is_ble_device(address: &str) -> bool {
-        let Ok(conn) = Connection::system() else {
-            return false;
-        };
-        let Ok(objs) = objects(&conn) else {
-            return false;
-        };
-        let Some(path) = find_device(&objs, address) else {
-            return false;
-        };
-        let Some(dev) = objs.get(&path).and_then(|i| i.get("org.bluez.Device1")) else {
-            return false;
-        };
-        let uuids = prop_strings(dev, "UUIDs");
-        has_uuid(&uuids, SERVICE_UUID) && !has_uuid(&uuids, SPP_UUID)
+        zbus::block_on(async {
+            let Ok(conn) = Connection::system().await else {
+                return false;
+            };
+            let Ok(objs) = objects(&conn).await else {
+                return false;
+            };
+            let Some(path) = find_device(&objs, address) else {
+                return false;
+            };
+            let Some(dev) = objs.get(&path).and_then(|i| i.get("org.bluez.Device1")) else {
+                return false;
+            };
+            let uuids = prop_strings(dev, "UUIDs");
+            has_uuid(&uuids, SERVICE_UUID) && !has_uuid(&uuids, SPP_UUID)
+        })
     }
 
     /// Finds the Niimbot GATT data characteristic under a connected device.
@@ -291,7 +296,7 @@ mod linux {
             }
             let service = ch
                 .get("Service")
-                .and_then(|v| <&zbus::zvariant::ObjectPath<'_>>::try_from(v).ok())
+                .and_then(|v| <&ObjectPath<'_>>::try_from(v).ok())
                 .map(|p| p.as_str().to_owned())
                 .unwrap_or_default();
             if services.contains(&service) {
@@ -318,82 +323,93 @@ mod linux {
     ///
     /// If BlueZ cannot find the device, connect to it, or acquire its GATT characteristic.
     pub fn open(address: &str) -> Result<Box<dyn Link>> {
-        let conn = Connection::system().context("connecting to system D-Bus")?;
-        let mut objs = objects(&conn)?;
-        let dev_path = match find_device(&objs, address) {
-            Some(path) => path,
-            None => {
-                let adapter_path = powered_adapter(&objs)?;
-                let adapter = Proxy::new(
-                    &conn,
-                    "org.bluez",
-                    adapter_path.as_str(),
-                    "org.bluez.Adapter1",
-                )?;
-                let started = start_discovery(&adapter)?;
-                let deadline = Instant::now() + FIND_TIMEOUT;
-                let mut found = None;
-                while Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_millis(250));
-                    objs = objects(&conn)?;
-                    if let Some(path) = find_device(&objs, address) {
-                        found = Some(path);
-                        break;
+        zbus::block_on(async {
+            let conn = Connection::system()
+                .await
+                .context("connecting to system D-Bus")?;
+            let mut objs = objects(&conn).await?;
+            let dev_path = match find_device(&objs, address) {
+                Some(path) => path,
+                None => {
+                    let adapter_path = powered_adapter(&objs)?;
+                    let adapter = Proxy::new(
+                        &conn,
+                        "org.bluez",
+                        adapter_path.as_str(),
+                        "org.bluez.Adapter1",
+                    )
+                    .await?;
+                    let started = start_discovery(&adapter).await?;
+                    let deadline = Instant::now() + FIND_TIMEOUT;
+                    let mut found = None;
+                    while Instant::now() < deadline {
+                        std::thread::sleep(Duration::from_millis(250));
+                        objs = objects(&conn).await?;
+                        if let Some(path) = find_device(&objs, address) {
+                            found = Some(path);
+                            break;
+                        }
                     }
+                    if started {
+                        let _ = adapter.call::<_, _, ()>("StopDiscovery", &()).await;
+                    }
+                    found.ok_or_else(|| anyhow!("Bluetooth device {address} not found"))?
                 }
-                if started {
-                    let _ = adapter.call::<_, _, ()>("StopDiscovery", &());
+            };
+
+            let dev_proxy =
+                Proxy::new(&conn, "org.bluez", dev_path.as_str(), "org.bluez.Device1").await?;
+            let connected: bool = dev_proxy
+                .get_property("Connected")
+                .await
+                .context("reading Bluetooth connection state")?;
+            if !connected {
+                dev_proxy.call::<_, _, ()>("Connect", &()).await?;
+            }
+
+            let deadline = Instant::now() + RESOLVE_TIMEOUT;
+            loop {
+                let resolved: bool = dev_proxy
+                    .get_property("ServicesResolved")
+                    .await
+                    .unwrap_or(false);
+                if resolved {
+                    break;
                 }
-                found.ok_or_else(|| anyhow!("Bluetooth device {address} not found"))?
+                if Instant::now() >= deadline {
+                    bail!("timed out waiting for GATT services on {address}");
+                }
+                std::thread::sleep(Duration::from_millis(100));
             }
-        };
 
-        let dev_proxy = Proxy::new(&conn, "org.bluez", dev_path.as_str(), "org.bluez.Device1")?;
-        let connected: bool = dev_proxy
-            .get_property("Connected")
-            .context("reading Bluetooth connection state")?;
-        if !connected {
-            dev_proxy
-                .call::<_, _, ()>("Connect", &())
-                .with_context(|| format!("connecting to {address} over BLE"))?;
-        }
+            let objs = objects(&conn).await?;
+            let char_path = find_characteristic(&objs, dev_path.as_str())
+                .ok_or_else(|| anyhow!("no Niimbot BLE service found on {address}"))?;
+            let char_proxy = Proxy::new(
+                &conn,
+                "org.bluez",
+                char_path.as_str(),
+                "org.bluez.GattCharacteristic1",
+            )
+            .await?;
+            let empty: HashMap<&str, Variant<'_>> = HashMap::new();
+            let (notify_fd, _notify_mtu): (ZbusFd, u16) = char_proxy
+                .call("AcquireNotify", &(&empty,))
+                .await
+                .context("acquiring BLE notifications")?;
+            let (write_fd, write_mtu): (ZbusFd, u16) = char_proxy
+                .call("AcquireWrite", &(&empty,))
+                .await
+                .context("acquiring BLE write channel")?;
 
-        let deadline = Instant::now() + RESOLVE_TIMEOUT;
-        loop {
-            let resolved: bool = dev_proxy.get_property("ServicesResolved").unwrap_or(false);
-            if resolved {
-                break;
-            }
-            if Instant::now() >= deadline {
-                bail!("timed out waiting for GATT services on {address}");
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-
-        let objs = objects(&conn)?;
-        let char_path = find_characteristic(&objs, dev_path.as_str())
-            .ok_or_else(|| anyhow!("no Niimbot BLE service found on {address}"))?;
-        let char_proxy = Proxy::new(
-            &conn,
-            "org.bluez",
-            char_path.as_str(),
-            "org.bluez.GattCharacteristic1",
-        )?;
-        let empty: HashMap<&str, Value<'_>> = HashMap::new();
-        let (notify_fd, _notify_mtu): (zbus::zvariant::OwnedFd, u16) = char_proxy
-            .call("AcquireNotify", &(&empty,))
-            .context("acquiring BLE notifications")?;
-        let (write_fd, write_mtu): (zbus::zvariant::OwnedFd, u16) = char_proxy
-            .call("AcquireWrite", &(&empty,))
-            .context("acquiring BLE write channel")?;
-
-        Ok(Box::new(BleLink {
-            notify: OwnedFd::from(notify_fd),
-            write: OwnedFd::from(write_fd),
-            mtu: usize::from(write_mtu).max(20),
-            last_write: None,
-            _conn: conn,
-        }))
+            Ok(Box::new(BleLink {
+                notify: OwnedFd::from(notify_fd),
+                write: OwnedFd::from(write_fd),
+                mtu: usize::from(write_mtu).max(20),
+                last_write: None,
+                _conn: conn,
+            }) as Box<dyn Link>)
+        })
     }
 
     /// Runs a BlueZ discovery scan and lists nearby or connected devices.
@@ -406,54 +422,59 @@ mod linux {
     ///
     /// If BlueZ is unavailable or no adapter is powered on.
     pub fn discover(duration: Duration) -> Result<Vec<Device>> {
-        let conn = Connection::system().context("connecting to system D-Bus")?;
-        let objs = objects(&conn)?;
-        let adapter_path = powered_adapter(&objs)?;
-        let adapter = Proxy::new(
-            &conn,
-            "org.bluez",
-            adapter_path.as_str(),
-            "org.bluez.Adapter1",
-        )?;
-        let started = start_discovery(&adapter)?;
-        std::thread::sleep(duration);
-        if started {
-            let _ = adapter.call::<_, _, ()>("StopDiscovery", &());
-        }
-
-        let objs = objects(&conn)?;
-        let mut found = Vec::new();
-        for ifaces in objs.values() {
-            let Some(dev) = ifaces.get("org.bluez.Device1") else {
-                continue;
-            };
-            let connected = prop_bool(dev, "Connected");
-            let seen = dev.contains_key("RSSI");
-            if !connected && !seen {
-                continue;
+        zbus::block_on(async {
+            let conn = Connection::system()
+                .await
+                .context("connecting to system D-Bus")?;
+            let objs = objects(&conn).await?;
+            let adapter_path = powered_adapter(&objs)?;
+            let adapter = Proxy::new(
+                &conn,
+                "org.bluez",
+                adapter_path.as_str(),
+                "org.bluez.Adapter1",
+            )
+            .await?;
+            let started = start_discovery(&adapter).await?;
+            std::thread::sleep(duration);
+            if started {
+                let _ = adapter.call::<_, _, ()>("StopDiscovery", &()).await;
             }
-            let Some(address) = prop_str(dev, "Address") else {
-                continue;
-            };
-            let name = prop_str(dev, "Name")
-                .or_else(|| prop_str(dev, "Alias"))
-                .unwrap_or_default();
-            let uuids = prop_strings(dev, "UUIDs");
-            let transport = if has_uuid(&uuids, SERVICE_UUID) {
-                "ble"
-            } else if has_uuid(&uuids, SPP_UUID) {
-                "classic"
-            } else {
-                "bluetooth"
-            };
-            found.push(Device {
-                address,
-                name,
-                transport,
-            });
-        }
-        found.sort_by(|a, b| a.address.cmp(&b.address));
-        Ok(found)
+
+            let objs = objects(&conn).await?;
+            let mut found = Vec::new();
+            for ifaces in objs.values() {
+                let Some(dev) = ifaces.get("org.bluez.Device1") else {
+                    continue;
+                };
+                let connected = prop_bool(dev, "Connected");
+                let seen = dev.contains_key("RSSI");
+                if !connected && !seen {
+                    continue;
+                }
+                let Some(address) = prop_str(dev, "Address") else {
+                    continue;
+                };
+                let name = prop_str(dev, "Name")
+                    .or_else(|| prop_str(dev, "Alias"))
+                    .unwrap_or_default();
+                let uuids = prop_strings(dev, "UUIDs");
+                let transport = if has_uuid(&uuids, SERVICE_UUID) {
+                    "ble"
+                } else if has_uuid(&uuids, SPP_UUID) {
+                    "classic"
+                } else {
+                    "bluetooth"
+                };
+                found.push(Device {
+                    address,
+                    name,
+                    transport,
+                });
+            }
+            found.sort_by(|a, b| a.address.cmp(&b.address));
+            Ok(found)
+        })
     }
 }
 
