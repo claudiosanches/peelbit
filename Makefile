@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help all build build-release check fmt fmt-check clippy lint test audit ci \
+.PHONY: help all build build-release check fmt fmt-check clippy lint test audit deny ci \
         run list examples demo install uninstall install-skill install-cargo uninstall-cargo \
         version release clean
 
@@ -58,6 +58,9 @@ test: ## Run tests
 
 audit: ## Audit dependencies for security advisories
 	cargo audit
+
+deny: ## Check advisories, licenses, bans and sources with cargo-deny
+	cargo deny check
 
 # ── CI gate ───────────────────────────────────────────────────────────────────
 
