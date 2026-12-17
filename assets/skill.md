@@ -280,9 +280,9 @@ An error prints `{"ok": false, "error": "..."}` and exits with status 1. A run i
 
 Print only when the user asks.
 
-1. If `PEELBIT_PRINTER` is not set and no address is known, run `peelbit --scan` (Linux, about 10 seconds), which lists Niimbot printers in range as model, address and name. Ask the user to turn the printer on and close its phone app if none shows up. On macOS and Windows the printer must be paired in the system settings, and its serial port, such as `/dev/cu.D110-XXXX` or `COM4`, is the address.
+1. If `PEELBIT_PRINTER` is not set and no address is known, run `peelbit --scan` (Linux), which lists Niimbot printers in range as model, address, name and transport (`classic` or `ble`). Ask the user to turn the printer on and close its phone app if none shows up. On macOS and Windows the printer must be paired in the system settings, and its serial port, such as `/dev/cu.D110-XXXX` or `COM4`, is the address.
 2. Run `peelbit --printer-info --json --printer ADDRESS`. It uses no label and reports the model, battery, and the loaded roll's `paper` and labels `left`. If the roll's `paper` differs from the preset's, use the preset for that roll.
-3. Run `peelbit peelbit.toml --print --json --printer ADDRESS`. `printed` counts the labels sent. `--density 1` to `3` sets darkness on a D110, 2 by default.
+3. Run `peelbit peelbit.toml --print --json --printer ADDRESS`. `printed` counts the labels sent. `--density` sets darkness within the model's range: 1 to 3 on a D110 (2 by default), 1 to 5 on a D110-M (3 by default).
 4. Print one label first with `--labels 1`, and ask the user how it came out before printing the rest with `--labels 2-`. `--labels` takes labels counting from 1, as in `label-1.png`: `3`, `1,4-9`, or `6-` for 6 to the last.
 
 | Error | Meaning |

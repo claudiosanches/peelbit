@@ -14,10 +14,10 @@ peelbit [OPTIONS] [CONFIG]
 | `--json` | Print the summary, warnings and errors as JSON on stdout |
 | `--print` | Send the labels to the printer after writing them. See [Printing](printing.md). |
 | `--labels LIST` | With `--print`, print only these labels, in this order. Labels count from 1, as in `label-1.png`: `3`, `1,4-9`, or `6-` for 6 to the last. |
-| `--printer DEVICE` | The printer: a Bluetooth address such as `AA:BB:CC:DD:EE:FF`, or a serial port such as `/dev/ttyACM0` or `COM4`. Addresses work on Linux only. Defaults to `$PEELBIT_PRINTER`. |
-| `--density N` | Print darkness, 1 to 5. Defaults to the printer's own: 2 on a D110, which takes 1 to 3. |
+| `--printer DEVICE` | The printer: a Bluetooth address such as `AA:BB:CC:DD:EE:FF` (classic or BLE on Linux, optionally prefixed with `bt:` or `ble:`), or a serial port such as `/dev/ttyACM0` or `COM4`. Defaults to `$PEELBIT_PRINTER`. |
+| `--density N` | Print darkness, 1 to 5. Defaults to the printer's own: 2 on a D110 (1 to 3), 3 on a D110-M (1 to 5). |
 | `--printer-info` | Show the printer's model, battery, firmware and loaded roll, then exit. Uses no label. |
-| `--scan` | Look for Niimbot printers nearby for about 10 seconds and show their Bluetooth addresses, then exit. Linux only. |
+| `--scan` | Look for Niimbot printers nearby over Bluetooth (classic and BLE) and show their addresses, then exit. Linux only. |
 | `--completions SHELL` | Print a completion script for `bash`, `zsh`, `fish`, `elvish` or `powershell`, then exit |
 | `--man` | Print the man page, then exit |
 | `--skill` | Print the skill for AI assistants, then exit. See [AI assistants](ai.md#a-skill). |
@@ -123,7 +123,7 @@ Paths are absolute. A run is good to print when `ok` is true, every item `fits`,
 
 `peelbit --printer-info --json` prints `ok`, `model` (the number), `model_name` (`null` for a model peelbit does not know), `battery_percent`, `firmware`, `hardware`, `serial` and `roll`, with `null` for anything the printer did not report. `roll` comes from the roll's RFID tag: `paper` (`null` for a kind peelbit does not know), `type` (the printer's code for it), `total`, `used` and `left` labels, `barcode` and `serial`.
 
-`peelbit --scan --json` prints `ok`, `printers`, each with `address`, `name` and `model`, and `others`, the number of other Bluetooth devices that answered.
+`peelbit --scan --json` prints `ok`, `printers`, each with `address`, `name`, `model` and `transport`, and `others`, the number of other Bluetooth devices that answered.
 
 ## Exit status
 

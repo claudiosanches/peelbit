@@ -12,9 +12,9 @@ The PNG has one pixel per printer dot, so at the label's exact size nothing gets
 
 ## From the terminal
 
-`--print` sends the labels straight to a Niimbot printer, over classic Bluetooth or a USB serial port. On Linux, peelbit connects to a Bluetooth address itself. On macOS and Windows, the system makes a serial port for a paired printer, and peelbit uses that. It asks the printer for its model first, then uses that model's print sequence, density range and resolution, as documented by the [NiimBlue project](https://printers.niim.blue).
+`--print` sends the labels straight to a Niimbot printer, over classic Bluetooth, Bluetooth Low Energy (BLE), or a USB serial port. On Linux, peelbit connects to a Bluetooth address over classic Bluetooth (RFCOMM) or BLE (via BlueZ). On macOS and Windows, the system makes a serial port for a paired printer, and peelbit uses that. It asks the printer for its model and protocol version first, then uses that model's print sequence, density range and resolution, as documented by the [NiimBlue project](https://printers.niim.blue).
 
-This is experimental. It has not been verified on a printer yet, so start with `--printer-info`, which uses no label, and print one label with `--labels 1` before a batch.
+Printing has been verified on a D110-M over BLE. Other models and sequences are not verified on hardware yet, so start with `--printer-info`, which uses no label, and print one label with `--labels 1` before a batch.
 
 ### Find the printer
 
@@ -24,13 +24,14 @@ Turn the printer on and close its phone app, since the printer takes one connect
 peelbit --scan
 ```
 
-It looks for about 10 seconds and lists each Niimbot printer in range by model, address and name:
+It scans via BlueZ for a few seconds and lists each Niimbot printer in range by model, address, name and transport (`classic` or `ble`):
 
 ```
-D110       AA:BB:CC:DD:EE:FF  D110-H1234567
+D110-M     05:59:39:79:05:02  D110_M-H901020579 (classic)
+D110-M     C5:59:39:02:05:79  D110_M-H901020579 (ble)
 ```
 
-Niimbot printers have two Bluetooth addresses: one for Bluetooth Low Energy, which the phone app uses, and one for classic Bluetooth, which peelbit uses. `--scan` finds the classic one. `bluetoothctl --timeout 15 scan on` lists both, so if two `D110` entries appear there, try each. If connecting fails, pair first:
+Niimbot printers often have two Bluetooth addresses: one for Bluetooth Low Energy (BLE) and one for classic Bluetooth. On Linux, peelbit works with either address and picks the right transport automatically (or prefix the address with `ble:` or `bt:` to choose explicitly). If connecting fails, pair first:
 
 ```
 bluetoothctl pair AA:BB:CC:DD:EE:FF
@@ -69,7 +70,7 @@ peelbit writes the files as usual, then sends the labels as one print job, one p
 
 - `--labels` prints only some of them, in the order given. Labels count from 1, as in `label-1.png`: `--labels 3`, `--labels 1,4-9`, or `--labels 6-` for 6 to the last. `--labels 1` prints a test label before a batch.
 
-- `--density` sets the darkness, within the model's range: 1 to 3 on a D110, 2 by default. Without it, the model's default is used. Raise it if thin lines come out faint.
+- `--density` sets the darkness, within the model's range: 1 to 3 on a D110 (2 by default), 1 to 5 on a D110-M (3 by default). Without it, the model's default is used. Raise it if thin lines come out faint.
 - On printers for narrow labels, such as the D110, the head runs across the label's short side. A label longer than the head is turned a quarter clockwise, so its left edge comes out first. Printers for wide labels, such as the B1, print labels as drawn, top first.
 - The head width comes from the label's `print_width_mm`. Without it, the head is taken to be as wide as the label's short side on a narrow-label printer, or as the label's width on a wide-label printer. A label narrower than the head is centered on it.
 - A label wider than the head, such as a 14 mm label on the D110's 12 mm head, prints its middle, so its edges must be blank. The 14 mm presets keep them blank with a 1 mm margin. That the D110 centers a 14 mm roll under its head has not been checked yet.
@@ -102,15 +103,17 @@ peelbit writes the files as usual, then sends the labels as one print job, one p
 
 ### Models
 
-The protocol is shared across Niimbot printers, but the print sequence differs by model and firmware. peelbit has two of NiimBlue's sequences:
+The protocol is shared across Niimbot printers, but the print sequence differs by model and firmware. peelbit has three of NiimBlue's sequences:
 
 | Sequence | Models | Labels |
 | --- | --- | --- |
 | D110 | D110 | narrow, turned |
 | D110 | B21S, B21S C2B | wide, as drawn |
-| B1 | N1, D101 | narrow, turned |
+| B1 | D110-M (older firmware), N1, D101 | narrow, turned |
 | B1 | B1, B21 C2B, M2-H | wide, as drawn |
+| D110M_V4 | D110-M (protocol v4), D11-H, C1, EP1C | narrow, turned |
+| D110M_V4 | B21 Pro, B1 Pro | wide, as drawn |
 
-None has been tried with peelbit yet. The D11, D11S, D11-H, D110-M, B21, B21 L2B, B21 Pro, B1 Pro, C1, EP1C and H1S need other sequences, and peelbit stops with an error on them. A model it does not know prints with the D110's sequence, with a warning. Adding a model or a sequence happens in [src/niimbot.rs](https://github.com/claudiosanches/peelbit/blob/main/src/niimbot.rs).
+The `D110M_V4` sequence has been verified on a D110-M over BLE. The other sequences have not been tried on hardware yet. The D11, D11S, B21, B21 L2B and H1S need other sequences, and peelbit stops with an error on them. A model it does not know prints with the D110's sequence, with a warning. Adding a model or a sequence happens in [src/niimbot.rs](https://github.com/claudiosanches/peelbit/blob/main/src/niimbot.rs).
 
 For another printer's label size and resolution, set them in the config's [label](config.md#label) table.

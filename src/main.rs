@@ -1,6 +1,7 @@
 //! peelbit: print-ready label PNGs for thermal label printers.
 
 mod bitmap;
+mod ble;
 mod block;
 mod codes;
 mod config;
@@ -61,8 +62,8 @@ struct Cli {
     /// 6- for 6 to the end.
     #[arg(long, value_name = "LIST", requires = "print")]
     labels: Option<select::Selection>,
-    /// Printer: a Bluetooth address such as AA:BB:CC:DD:EE:FF (Linux), or a serial port
-    /// such as /dev/ttyACM0 or COM4.
+    /// Printer: a Bluetooth address such as AA:BB:CC:DD:EE:FF (Linux, classic
+    /// or BLE), or a serial port such as /dev/ttyACM0 or COM4.
     #[arg(long, env = "PEELBIT_PRINTER", value_name = "DEVICE")]
     printer: Option<String>,
     /// Print darkness. Defaults to the printer's own default: 2 on a D110, which takes 1 to 3.
@@ -71,8 +72,8 @@ struct Cli {
     /// Show the printer's model, battery, firmware and loaded roll, then exit.
     #[arg(long)]
     printer_info: bool,
-    /// Look for Niimbot printers nearby for about 10 seconds and show their
-    /// Bluetooth addresses, then exit. Linux only.
+    /// Look for Niimbot printers nearby over Bluetooth and show their addresses,
+    /// then exit. Linux only.
     #[arg(long)]
     scan: bool,
     /// Print a completion script for a shell, then exit.
@@ -428,7 +429,7 @@ fn print_labels(
         Some(model) => {
             let name = model.name;
             let task = model
-                .task
+                .task_for(printer.protocol_version())
                 .ok_or_else(|| anyhow!("peelbit cannot print on the {name} yet"))?;
             let density = density.unwrap_or(model.density);
             if density > model.max_density {
@@ -516,7 +517,9 @@ fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
     let mut printer = open_printer(device)?;
     let info = printer.info()?;
     let roll = printer.roll().ok().flatten();
-    let battery = info.battery.map(|b| b.min(4) * 25);
+    let battery = info
+        .battery
+        .map(|b| if b <= 4 { b * 25 } else { b.min(100) });
     if json {
         let roll = roll.map(|r| {
             serde_json::json!({
@@ -574,7 +577,7 @@ fn printer_info(device: Option<&str>, json: bool) -> Result<()> {
 /// If there is no Bluetooth adapter, it is off, or this is not Linux.
 fn scan(json: bool) -> Result<()> {
     if !json {
-        eprintln!("scanning for about 10 seconds...");
+        eprintln!("scanning for printers...");
     }
     let found = scan::scan()?;
     if json {
@@ -584,7 +587,10 @@ fn scan(json: bool) -> Result<()> {
         return Ok(());
     }
     for p in &found.printers {
-        println!("{:<10} {}  {}", p.model, p.address, p.name);
+        println!(
+            "{:<10} {}  {} ({})",
+            p.model, p.address, p.name, p.transport
+        );
     }
     if found.printers.is_empty() {
         println!(

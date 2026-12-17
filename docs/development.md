@@ -48,8 +48,9 @@ Everything is drawn into a [Bitmap](https://github.com/claudiosanches/peelbit/bl
 | `codes.rs` | QR codes, Data Matrix codes, barcodes |
 | `bitmap.rs` | The bitmap and its drawing operations |
 | `output.rs` | Label PNGs and the preview |
-| `link.rs` | Bluetooth RFCOMM on Linux, serial ports on Unix and Windows |
-| `scan.rs` | Bluetooth inquiry for `--scan` on Linux |
+| `ble.rs` | Bluetooth Low Energy (GATT) link and BlueZ discovery on Linux |
+| `link.rs` | Bluetooth RFCOMM and BLE on Linux, serial ports on Unix and Windows |
+| `scan.rs` | Bluetooth discovery for `--scan` on Linux |
 | `select.rs` | The label lists of `--labels` |
 | `niimbot.rs` | Niimbot protocol and print job |
 
@@ -132,5 +133,7 @@ Before a job, peelbit reads the model with `40 08` and looks it up in `MODELS`, 
 | End the job, until it answers `01` | `f3` | `01` | `f4` |
 
 The B1 sequence differs in three steps. The job start carries the page count and five more bytes: `00 02 00 00 00 00 00` for two pages. There is no clear or quantity step, and the page size has the copies as a third 2-byte number. Status is polled once, after the last page, until it reports every page done.
+
+The D110M_V4 sequence (protocol version 4+, negotiated via `c1`/`c2` and `a5`/`b5`) sends label type before density, a 9-byte job start with page count, color and clarity/speed mode, a one-way status packet and 13-byte page size per page (with no page-start packet), status polling once at the end, and a trailing one-way heartbeat (`dc 01`) after job end.
 
 Rows run across the head, first dot in the high bit of the first byte, with 1 for ink, padded to a whole byte. `40` with a key reads printer information: `08` model, `09` firmware, `0a` battery, `0b` serial, `0c` hardware.

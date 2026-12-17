@@ -11,6 +11,8 @@ use crate::link::Link;
 
 /// How long a request waits for its response.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long page-end waits for its reply while the printer finishes buffered rows.
+const PAGE_END_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the printer may take to read the roll's tag.
 const TAG_TIMEOUT: Duration = Duration::from_millis(5500);
 /// How long a page may take to print.
@@ -29,6 +31,10 @@ pub enum Task {
     /// The job start carries the page count, the copies go with the page size,
     /// and the printer reports when every page is done.
     B1,
+    /// Protocol v4 sequence used by newer D110-M firmware and Pro models: a
+    /// 9-byte job start, 13-byte page size without page-start, and a single
+    /// status poll after all pages.
+    D110mV4,
 }
 
 /// How a printer's head meets the label.
@@ -74,14 +80,14 @@ pub const MODELS: &[Model] = &[
     Model { name: "D101", ids: &[2560], task: Some(Task::B1), feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::Transparent] },
     Model { name: "D11", ids: &[512], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::Transparent] },
     Model { name: "D11S", ids: &[514], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::Transparent] },
-    Model { name: "D11-H", ids: &[528], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Transparent] },
-    Model { name: "D110-M", ids: &[2320], task: None, feed: Feed::Left, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Transparent] },
+    Model { name: "D11-H", ids: &[528], task: Some(Task::D110mV4), feed: Feed::Left, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Transparent] },
+    Model { name: "D110-M", ids: &[2320], task: Some(Task::B1), feed: Feed::Left, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Transparent] },
     Model { name: "B21", ids: &[768], task: None, feed: Feed::Top, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Continuous, P::Transparent] },
     Model { name: "B21 L2B", ids: &[769], task: None, feed: Feed::Top, dpi: 203, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Transparent] },
-    Model { name: "B21 Pro", ids: &[785], task: None, feed: Feed::Top, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Continuous, P::Transparent] },
-    Model { name: "B1 Pro", ids: &[4097], task: None, feed: Feed::Top, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Transparent] },
-    Model { name: "C1", ids: &[5120], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3, paper: &[P::Continuous] },
-    Model { name: "EP1C", ids: &[5121], task: None, feed: Feed::Left, dpi: 300, max_density: 5, density: 3, paper: &[P::Continuous] },
+    Model { name: "B21 Pro", ids: &[785], task: Some(Task::D110mV4), feed: Feed::Top, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Continuous, P::Transparent] },
+    Model { name: "B1 Pro", ids: &[4097], task: Some(Task::D110mV4), feed: Feed::Top, dpi: 300, max_density: 5, density: 3, paper: &[P::Gaps, P::Black, P::Transparent] },
+    Model { name: "C1", ids: &[5120], task: Some(Task::D110mV4), feed: Feed::Left, dpi: 300, max_density: 5, density: 3, paper: &[P::Continuous] },
+    Model { name: "EP1C", ids: &[5121], task: Some(Task::D110mV4), feed: Feed::Left, dpi: 300, max_density: 5, density: 3, paper: &[P::Continuous] },
     Model { name: "H1S", ids: &[4352], task: None, feed: Feed::Left, dpi: 203, max_density: 3, density: 2, paper: &[P::Gaps, P::Continuous, P::Transparent] },
 ];
 
@@ -128,6 +134,24 @@ fn paper_of(code: u8) -> Option<Paper> {
 /// * `id` - The model number.
 pub fn model(id: u32) -> Option<&'static Model> {
     MODELS.iter().find(|m| m.ids.contains(&id))
+}
+
+impl Model {
+    /// Returns the print sequence for this model and negotiated protocol version.
+    ///
+    /// Newer D110-M firmware speaks protocol version 4 (`D110mV4`), while older
+    /// D110-M units use the `B1` sequence.
+    ///
+    /// # Arguments
+    ///
+    /// * `protocol_version` - Protocol version negotiated on connect, or 0 if unknown.
+    pub fn task_for(&self, protocol_version: u8) -> Option<Task> {
+        if self.ids.contains(&2320) && protocol_version >= 4 {
+            return Some(Task::D110mV4);
+        }
+        self.task
+            .or_else(|| (protocol_version >= 4).then_some(Task::D110mV4))
+    }
 }
 
 /// One protocol packet: a command byte and its data.
@@ -269,10 +293,12 @@ pub struct Printer {
     link: Box<dyn Link>,
     /// Bytes received and not yet parsed.
     buf: Vec<u8>,
+    /// Protocol version negotiated on connect (0 if legacy/unreported).
+    protocol_version: u8,
 }
 
 impl Printer {
-    /// Wraps a link and announces the client to the printer.
+    /// Wraps a link, announces the client, and negotiates the protocol version.
     ///
     /// # Arguments
     ///
@@ -285,6 +311,7 @@ impl Printer {
         let mut printer = Printer {
             link,
             buf: Vec::new(),
+            protocol_version: 0,
         };
         // The connect request is the only one with a leading 03 byte. Older
         // printers do not answer it, so a missing reply is fine.
@@ -297,8 +324,23 @@ impl Printer {
             .encode(),
         );
         printer.link.write_all(&hello)?;
-        let _ = printer.wait_for(0xc2, Duration::from_millis(500));
+        if let Ok(reply) = printer.wait_for(0xc2, Duration::from_millis(500)) {
+            match reply.data.first() {
+                Some(&2) => printer.protocol_version = 1,
+                Some(&3) => {
+                    if let Ok(status) = printer.request(0xa5, &[1], 0xb5) {
+                        printer.protocol_version = parse_protocol_version(&status);
+                    }
+                }
+                _ => {}
+            }
+        }
         Ok(printer)
+    }
+
+    /// Returns the protocol version negotiated during connect, or 0 for legacy printers.
+    pub fn protocol_version(&self) -> u8 {
+        self.protocol_version
     }
 
     /// Sends a packet without waiting for a reply.
@@ -424,7 +466,7 @@ impl Printer {
             info.hardware = Some(number(&data) as f64 / 100.0);
         }
         if let Ok(data) = self.request(0x40, &[0x0b], 0x4b) {
-            info.serial = Some(data.iter().map(|b| format!("{b:02x}")).collect());
+            info.serial = Some(format_serial(&data));
         }
         Ok(info)
     }
@@ -493,13 +535,24 @@ impl Printer {
     ) -> Result<()> {
         let total =
             u16::try_from(pages.len()).map_err(|_| anyhow!("too many labels for one job"))?;
-        self.step("the density", 0x21, &[density], 0x31)?;
-        self.step("the label type", 0x23, &[label_type(paper)], 0x33)?;
         match task {
-            Task::D110 => self.step("to start", 0x01, &[1], 0x02)?,
+            Task::D110 => {
+                self.step("the density", 0x21, &[density], 0x31)?;
+                self.step("the label type", 0x23, &[label_type(paper)], 0x33)?;
+                self.step("to start", 0x01, &[1], 0x02)?;
+            }
             Task::B1 => {
+                self.step("the density", 0x21, &[density], 0x31)?;
+                self.step("the label type", 0x23, &[label_type(paper)], 0x33)?;
                 let [hi, lo] = total.to_be_bytes();
-                self.step("to start", 0x01, &[hi, lo, 0, 0, 0, 0, 0], 0x02)?
+                self.step("to start", 0x01, &[hi, lo, 0, 0, 0, 0, 0], 0x02)?;
+            }
+            Task::D110mV4 => {
+                self.step("the label type", 0x23, &[label_type(paper)], 0x33)?;
+                self.step("the density", 0x21, &[density], 0x31)?;
+                let [hi, lo] = total.to_be_bytes();
+                // Byte 7 is the speed mode: 0 for clarity, 1 for speed.
+                self.step("to start", 0x01, &[hi, lo, 0, 0, 0, 0, 0, 0, 0], 0x02)?;
             }
         }
         for (i, page) in pages.iter().enumerate() {
@@ -507,13 +560,24 @@ impl Printer {
             if task == Task::D110 {
                 self.step("to clear", 0x20, &[1], 0x30)?;
             }
-            self.step("the page", 0x03, &[1], 0x04)?;
+            if task == Task::D110mV4 {
+                // Protocol v4 Bluetooth printers can drop the first packet after
+                // PrintStart; NiimBlue sends a one-way PrintStatus before the page.
+                self.send(0xa3, &[1])?;
+            } else {
+                self.step("the page", 0x03, &[1], 0x04)?;
+            }
             let rows = page.height as u16;
             let cols = page.width as u16;
             let mut size = rows.to_be_bytes().to_vec();
             size.extend(cols.to_be_bytes());
-            if task == Task::B1 {
-                size.extend(1u16.to_be_bytes());
+            match task {
+                Task::D110 => {}
+                Task::B1 => size.extend(1u16.to_be_bytes()),
+                Task::D110mV4 => {
+                    size.extend(1u16.to_be_bytes());
+                    size.extend([0, 0, 0, 0, 0, 0, 0]);
+                }
             }
             self.step("the page size", 0x13, &size, 0x14)?;
             if task == Task::D110 {
@@ -522,13 +586,16 @@ impl Printer {
             for (row, data) in rows_of(page) {
                 self.send_row(row, &data)?;
             }
-            self.step("to end the page", 0xe3, &[1], 0xe4)?;
+            self.send(0xe3, &[1])?;
+            if self.wait_for(0xe4, PAGE_END_TIMEOUT)?.data.first() != Some(&1) {
+                bail!("the printer refused to end the page");
+            }
             if task == Task::D110 {
                 self.wait_printed(i + 1)?;
                 *printed = i + 1;
             }
         }
-        if task == Task::B1 {
+        if matches!(task, Task::B1 | Task::D110mV4) {
             self.wait_printed(pages.len())?;
             *printed = pages.len();
         }
@@ -538,6 +605,10 @@ impl Printer {
                 bail!("the printer did not finish");
             }
             std::thread::sleep(Duration::from_millis(200));
+        }
+        if task == Task::D110mV4 {
+            // Protocol v4 printers can drop the first packet after PrintEnd.
+            let _ = self.send(0xdc, &[1]);
         }
         Ok(())
     }
@@ -557,8 +628,8 @@ impl Printer {
         if data.iter().all(|&b| b == 0) {
             return self.send(0x84, &[hi, lo, 1]);
         }
-        // The three count bytes may be zero, which printers accept.
-        let mut payload = vec![hi, lo, 0, 0, 0, 1];
+        let [c0, c1, c2] = pixel_counts(data);
+        let mut payload = vec![hi, lo, c0, c1, c2, 1];
         payload.extend(data);
         self.send(0x85, &payload)
     }
@@ -577,8 +648,8 @@ impl Printer {
         let mut last = 0;
         loop {
             let status = self.request(0xa3, &[1], 0xb3)?;
-            if status.len() >= 10 && status[9] != 0 {
-                bail!("the printer reported error {:#04x}", status[9]);
+            if status.len() == 10 && status[6] != 0 {
+                bail!("the printer reported error {:#04x}", status[6]);
             }
             let done = status
                 .get(..2)
@@ -597,6 +668,59 @@ impl Printer {
             std::thread::sleep(Duration::from_millis(200));
         }
     }
+}
+
+/// Decodes the protocol version from a `PrinterStatusData` (`0xb5`) reply.
+///
+/// # Arguments
+///
+/// * `data` - The reply's payload.
+fn parse_protocol_version(data: &[u8]) -> u8 {
+    if data.len() < 13 {
+        return 0;
+    }
+    let n = u16::from(data[11]) * 100 + u16::from(data[12]);
+    match n {
+        204..300 => 3,
+        300..302 => 4,
+        302.. => 5,
+        _ => 0,
+    }
+}
+
+/// Formats a printer serial reply: ASCII for modern printers, hex for older 4-byte ones.
+///
+/// # Arguments
+///
+/// * `data` - The reply's payload.
+fn format_serial(data: &[u8]) -> String {
+    if data.len() >= 8 && data.iter().all(u8::is_ascii_graphic) {
+        return String::from_utf8_lossy(data).into_owned();
+    }
+    data.iter().map(|b| format!("{b:02X}")).collect()
+}
+
+/// Counts inked dots in a row into the three header bytes of a `0x85` bitmap packet.
+///
+/// Splits the row into three equal byte thirds when possible; otherwise stores
+/// the total count in the last two bytes (little-endian), matching NiimBlue.
+///
+/// # Arguments
+///
+/// * `data` - Packed row bits.
+fn pixel_counts(data: &[u8]) -> [u8; 3] {
+    let chunk = data.len() / 3;
+    if chunk > 0 && data.len() == chunk * 3 && chunk * 8 <= 255 {
+        let count = |slice: &[u8]| slice.iter().map(|b| b.count_ones() as u8).sum();
+        return [
+            count(&data[..chunk]),
+            count(&data[chunk..chunk * 2]),
+            count(&data[chunk * 2..]),
+        ];
+    }
+    let total: u16 = data.iter().map(|b| b.count_ones() as u16).sum();
+    let [hi, lo] = total.to_be_bytes();
+    [0, lo, hi]
 }
 
 /// Reads big-endian bytes as a number.
@@ -803,18 +927,22 @@ mod tests {
             while let Some(p) = Packet::take(&mut self.inbox) {
                 self.log.borrow_mut().push(p.clone());
                 let data = match p.cmd {
-                    0x84 | 0x85 => continue,
+                    0x84 | 0x85 | 0xdc => continue,
                     0x40 => vec![0x09, 0x00],
                     0x1a => self.tag.clone(),
+                    0xa5 => vec![
+                        0x30, 0x30, 0x23, 0x28, 0x00, 0xc8, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x03,
+                        0x01, 0x12, 0xee, 0x00,
+                    ],
                     0xe3 => {
                         self.pages += 1;
                         vec![1]
                     }
                     0xa3 => {
-                        let jammed = self.pages == self.jam;
+                        let jammed = self.jam > 0 && self.pages == self.jam;
                         let done = self.pages - u16::from(jammed);
                         let mut status = done.to_be_bytes().to_vec();
-                        status.extend([0, 0, 0, 0, 0, 0, 0, if jammed { 6 } else { 0 }]);
+                        status.extend([0, 0, 0, 0, if jammed { 6 } else { 0 }, 0, 0, 0]);
                         status
                     }
                     _ => vec![1],
@@ -822,7 +950,7 @@ mod tests {
                 let reply = match p.cmd {
                     0x40 => 0x40 + p.data[0],
                     0x01 | 0x03 | 0x13 | 0x15 | 0x1a | 0xc1 | 0xe3 | 0xf3 => p.cmd + 1,
-                    0x20 | 0x21 | 0x23 | 0xa3 => p.cmd + 0x10,
+                    0x20 | 0x21 | 0x23 | 0xa3 | 0xa5 => p.cmd + 0x10,
                     c => panic!("unexpected command {c:#04x}"),
                 };
                 self.outbox.extend(Packet { cmd: reply, data }.encode());
@@ -943,6 +1071,39 @@ mod tests {
         assert_eq!(printer.roll().unwrap(), None);
         let (mut printer, _) = fake(&tag[..12], 0);
         assert!(printer.roll().is_err());
+    }
+
+    #[test]
+    fn d110m_v4_jobs_use_v4_packets() {
+        let page = [0xa3, 0x13, 0x85, 0x84, 0xe3];
+        let mut want = vec![0xc1, 0x40, 0x23, 0x21, 0x01];
+        want.extend(page);
+        want.extend(page);
+        want.extend([0xa3, 0xf3, 0xdc]);
+        let sent = job(Task::D110mV4);
+        assert_eq!(sent.iter().map(|p| p.cmd).collect::<Vec<_>>(), want);
+        assert_eq!(sent[2].data, [5]);
+        assert_eq!(sent[3].data, [2]);
+        assert_eq!(sent[4].data, [0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(sent[6].data, [0, 2, 0, 8, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn protocol_version_and_serial_parse() {
+        let status = [
+            0x30, 0x30, 0x23, 0x28, 0x00, 0xc8, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x03, 0x01, 0x12,
+            0xee, 0x00,
+        ];
+        assert_eq!(parse_protocol_version(&status), 4);
+        assert_eq!(model(2320).unwrap().task_for(4), Some(Task::D110mV4));
+        assert_eq!(model(2320).unwrap().task_for(0), Some(Task::B1));
+        assert_eq!(format_serial(b"H901020579"), "H901020579");
+        assert_eq!(format_serial(&[0x12, 0x34, 0xab, 0xcd]), "1234ABCD");
+        assert_eq!(
+            pixel_counts(&[0x80, 0x00, 0x00, 0x00, 0xff, 0x00]),
+            [1, 0, 8]
+        );
+        assert_eq!(pixel_counts(&[0x80]), [0, 1, 0]);
     }
 
     #[test]

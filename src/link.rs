@@ -1,10 +1,13 @@
-//! Byte links to a printer: Bluetooth serial (RFCOMM) on Linux, or a serial port,
-//! which is also how a paired Bluetooth printer shows up on macOS and Windows.
+//! Byte links to a printer: Bluetooth serial (RFCOMM) or Bluetooth Low Energy
+//! (GATT) on Linux, or a serial port, which is also how a paired Bluetooth
+//! printer shows up on macOS and Windows.
 
 use std::io::{Read, Write};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+
+use crate::ble;
 
 /// A two-way byte stream to a printer, with reads that time out.
 pub trait Link: Read + Write {}
@@ -19,15 +22,36 @@ const READ_TIMEOUT: Duration = Duration::from_millis(100);
 /// # Arguments
 ///
 /// * `device` - A Bluetooth address such as `AA:BB:CC:DD:EE:FF`, optionally with a
-///   `bt:` prefix, or a serial port such as `/dev/ttyACM0` or `COM3`.
+///   `bt:` (classic RFCOMM) or `ble:` (Bluetooth Low Energy) prefix, or a serial
+///   port such as `/dev/ttyACM0` or `COM3`.
 ///
 /// # Errors
 ///
 /// If the device cannot be reached, or this platform has no support for it.
 pub fn open(device: &str) -> Result<Box<dyn Link>> {
-    let address = device.strip_prefix("bt:").unwrap_or(device);
-    if let Some(addr) = parse_address(address) {
+    if let Some(address) = device.strip_prefix("ble:")
+        && parse_address(address).is_some()
+    {
+        return ble::open(address).with_context(|| format!("connecting to {address} over BLE"));
+    }
+    if let Some(address) = device.strip_prefix("bt:")
+        && let Some(addr) = parse_address(address)
+    {
         return rfcomm(addr).with_context(|| format!("connecting to {address} over Bluetooth"));
+    }
+    if let Some(addr) = parse_address(device) {
+        if ble::is_ble_device(device) {
+            return ble::open(device).with_context(|| format!("connecting to {device} over BLE"));
+        }
+        return match rfcomm(addr) {
+            Ok(link) => Ok(link),
+            Err(bt_err) if cfg!(target_os = "linux") => ble::open(device)
+                .or(Err(bt_err))
+                .with_context(|| format!("connecting to {device} over Bluetooth")),
+            Err(bt_err) => {
+                Err(bt_err).with_context(|| format!("connecting to {device} over Bluetooth"))
+            }
+        };
     }
     if is_serial(device) {
         return serial(device).with_context(|| format!("opening {device}"));

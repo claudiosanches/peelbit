@@ -15,7 +15,7 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 - A grid of items per label, with cut marks and copies.
 - Lua configs that run without access to the system, and `--data` to pass them rows from a CSV, TSV or JSON file.
 - `--json` for the summary, warnings and errors.
-- Printing on Niimbot printers over Bluetooth on Linux and serial ports on Linux, macOS and Windows, with `--print`, `--density` and `--labels`. The roll's RFID tag is checked before printing. This has not been tested on a printer yet.
+- Printing on Niimbot printers over classic Bluetooth and BLE on Linux and serial ports on Linux, macOS and Windows, with `--print`, `--density` and `--labels`. Supports the D110, B1 and D110M_V4 sequences (verified on the D110-M over BLE), and checks the roll's RFID tag before printing.
 - `--printer-info` for the printer's model, battery and loaded roll, and `--scan` to find printers on Linux.
 - `--completions` and `--man`, installed by `make install`.
 - `--skill` and `make install-skill` for a self-contained AI assistant skill.
