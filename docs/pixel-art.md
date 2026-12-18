@@ -55,7 +55,7 @@ Set `text.font` to a pixel file to use your own font in place of the built-in on
 font = "my-font.toml"
 ```
 
-Each key is a single character. The easiest start is a copy of [assets/pixel-font.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/pixel-font.toml). A font file replaces the built-in font entirely, so a character missing from it is an error.
+Each key is a single character. The easiest start is a copy of [pixel-font.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/pixel-font.toml). A font file replaces the built-in font entirely, so a character missing from it is an error.
 
 Glyphs follow these rules:
 

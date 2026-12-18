@@ -2,6 +2,8 @@
 name = "peelbit"
 description = "Print-ready label PNGs for thermal label printers, at the printer's exact resolution"
 readme = "../../README.md"
+# The preview regression test uses the workspace's examples and demo images.
+exclude = ["tests/examples.rs"]
 keywords = ["label", "sticker", "thermal-printer", "pixel-art", "niimbot"]
 categories = ["command-line-utilities", "multimedia::images"]
 version.workspace = true

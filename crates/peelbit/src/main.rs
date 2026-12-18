@@ -108,7 +108,7 @@ struct Cli {
 }
 
 /// The skill that `--skill` prints.
-const SKILL: &str = include_str!("../../../assets/skill.md");
+const SKILL: &str = include_str!("../assets/skill.md");
 
 /// Default config names, in lookup order.
 const DEFAULT_CONFIGS: [&str; 2] = ["peelbit.toml", "peelbit.lua"];

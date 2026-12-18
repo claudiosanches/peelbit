@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The label presets that ship with peelbit.
-pub const PRESETS: &str = include_str!("../../../assets/presets.toml");
+pub const PRESETS: &str = include_str!("../assets/presets.toml");
 
 /// A whole config file.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1276,22 +1276,6 @@ mod tests {
             .exec()
             .unwrap_err();
         assert!(err.to_string().contains("memory"), "{err}");
-    }
-
-    #[test]
-    fn example_configs_load() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("examples");
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|e| e == "toml" || e == "lua") {
-                load(&path, None).unwrap().label.unwrap().resolve().unwrap();
-            }
-        }
     }
 
     #[test]

@@ -108,12 +108,12 @@ The tag runs [release.yml](https://github.com/claudiosanches/peelbit/blob/main/.
 ## Adding things
 
 - **Anything a user would notice:** add a line under Unreleased in [CHANGELOG.md](https://github.com/claudiosanches/peelbit/blob/main/CHANGELOG.md).
-- **A preset:** add a table to [assets/presets.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/presets.toml), and a row to the presets tables in [config.md](config.md#label) and [assets/skill.md](https://github.com/claudiosanches/peelbit/blob/main/assets/skill.md).
-- **A pixel icon:** add a grid to [assets/pixel-icons.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/pixel-icons.toml). Name it after the Material Symbols icon it stands for, so switching `icons.source` keeps configs working. Keep it at 9 pixels or less, which a test checks.
+- **A preset:** add a table to [presets.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/presets.toml), and a row to the presets tables in [config.md](config.md#label) and [skill.md](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit/assets/skill.md).
+- **A pixel icon:** add a grid to [pixel-icons.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/pixel-icons.toml). Name it after the Material Symbols icon it stands for, so switching `icons.source` keeps configs working. Keep it at 9 pixels or less, which a test checks.
 - **A pixel font glyph:** see [Pixel icons and fonts](pixel-art.md#fonts).
 - **A newer icon package:** change the version in `PACKAGES` in `npm.rs`, and its `sha512` to the hex of the `dist.integrity` that `https://registry.npmjs.org/NAME/VERSION` lists. Render the examples to check nothing moved.
 - **A barcode type:** add it to `Symbology` in `config.rs`, with its name and the data it accepts, then to `encode` in `codes.rs`. Check it decodes, and add it to the table in [config.md](config.md#barcodes).
-- **A block field:** add it to `Spec`, give it a rule in `Block::validate`, use it in `block.rs`, and document it in the block fields tables of [config.md](config.md#block-fields) and [assets/skill.md](https://github.com/claudiosanches/peelbit/blob/main/assets/skill.md).
+- **A block field:** add it to `Spec`, give it a rule in `Block::validate`, use it in `block.rs`, and document it in the block fields tables of [config.md](config.md#block-fields) and [skill.md](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit/assets/skill.md).
 - **A printer:** the protocol is documented by the [NiimBlue project](https://printers.niim.blue/interfacing/proto/). Models differ in their print sequence and image packets, which live in `Printer::job` and `send_row`.
 
 ## The Niimbot protocol

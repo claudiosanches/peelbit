@@ -114,7 +114,7 @@ uninstall: ## Remove what install put into PREFIX
 SKILL_DIR ?= $(HOME)/.claude/skills/labels
 
 install-skill: ## Install the AI assistant skill into SKILL_DIR (default ~/.claude/skills/labels)
-	install -Dm644 assets/skill.md "$(SKILL_DIR)/SKILL.md"
+	install -Dm644 crates/peelbit/assets/skill.md "$(SKILL_DIR)/SKILL.md"
 
 install-cargo: ## Install peelbit with cargo into ~/.cargo/bin
 	$(CARGO) install --locked --path crates/peelbit

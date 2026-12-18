@@ -46,7 +46,7 @@ A preset name, or a table:
 | `print_width_mm` | number | from preset | Print head width. peelbit warns when the label's short side, inside the margins, is wider than it. `--print` lays labels across it. |
 | `paper` | string | from preset, else `gaps` | Kind of roll: `gaps`, `transparent`, `black`, `black-mark-gap`, `continuous` or `heat-shrink-tube`. `--print` tells the printer, which uses it to find where each label starts. The D110 takes `gaps` and `transparent`. |
 
-`peelbit --list` shows the presets. They are defined in [assets/presets.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/presets.toml):
+`peelbit --list` shows the presets. They are defined in [presets.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/presets.toml):
 
 | Preset | Size | dpi |
 | --- | --- | --- |
@@ -240,7 +240,7 @@ Grid rotation leaves the label size, cell order and cut marks in place. The run 
 
 Sources:
 
-- `pixel`: built-in pixel art in [assets/pixel-icons.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/pixel-icons.toml), drawn as text grids where `#` prints. Every pixel becomes the same whole number of dots, so icons stay sharp. `peelbit --list` names them. The names match Material Symbols, so switching `source` keeps the items working.
+- `pixel`: built-in pixel art in [pixel-icons.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/pixel-icons.toml), drawn as text grids where `#` prints. Every pixel becomes the same whole number of dots, so icons stay sharp. `peelbit --list` names them. The names match Material Symbols, so switching `source` keeps the items working.
 - `material-rounded`, `material-sharp`, `material-outlined`: [Material Symbols](https://fonts.google.com/icons), by the name shown there, such as `home` or `volume_up`.
 - `phosphor`: [Phosphor Icons](https://phosphoricons.com), such as `house`.
 
@@ -262,7 +262,7 @@ All pixel icons drawn at one size share a whole number of dots per pixel, set by
 
 With `[text] shrink = true`, peelbit starts at the requested sizes and reduces text, captions and table lettering together within each overflowing item. Padding and explicitly sized graphics keep their sizes. Pixel text stays at whole dots per pixel. If the item still cannot fit, peelbit reports the original warning or render error.
 
-The pixel font is 5 x 7 with 2 rows of descenders, in [assets/pixel-font.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/pixel-font.toml). It prints a whole number of dots per pixel and rounds the size down to fit. At 203 dpi:
+The pixel font is 5 x 7 with 2 rows of descenders, in [pixel-font.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/pixel-font.toml). It prints a whole number of dots per pixel and rounds the size down to fit. At 203 dpi:
 
 | `size_mm` | Dots per pixel | Capital height |
 | --- | --- | --- |
