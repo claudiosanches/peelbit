@@ -195,6 +195,15 @@ impl Bitmap {
         }
     }
 
+    /// Flips the image left to right in place.
+    pub fn mirror(&mut self) {
+        if self.width > 0 {
+            for row in self.data.chunks_exact_mut(self.width as usize) {
+                row.reverse();
+            }
+        }
+    }
+
     /// Returns a copy scaled up by a whole factor, each dot becoming a square block.
     ///
     /// # Arguments

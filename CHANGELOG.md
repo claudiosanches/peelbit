@@ -15,6 +15,9 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 - A grid of items per label, with cut marks and copies.
 - Lua configs that run without access to the system, and `--data` to pass them rows from a CSV, TSV or JSON file.
 - `--json` for the summary, warnings and errors.
+- `--schema` for editor completion and AI tools, and `--watch` to rerender a design when its inputs change.
+- `[text] shrink = true` to fit text into tight spaces and `mirror = true` for clear labels viewed through glass.
+- `--print-png` to print existing PNG files at the chosen label size.
 - Printing on Niimbot printers over classic Bluetooth and BLE on Linux and serial ports on Linux, macOS and Windows, with `--print`, `--density` and `--labels`. Supports the D110, B1 and D110M_V4 sequences (verified on the D110-M over BLE), and checks the roll's RFID tag before printing.
 - `--printer-info` for the printer's model, battery and loaded roll, `--printers`, `--save-printer` and `--remove-printer` to manage configured printers, and `--scan` to find printers on Linux.
 - User configuration in `~/.config/peelbit/config.toml` (`$XDG_CONFIG_HOME`, `%APPDATA%` on Windows, or `$PEELBIT_CONFIG`) for named `[printers.<name>]`, default `printer`, default `density`, default `label` and custom `[presets.<name>]`.

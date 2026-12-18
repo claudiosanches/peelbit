@@ -23,11 +23,14 @@ Lengths are in millimeters and end in `_mm`. peelbit turns them into printer dot
 | `label` | string or table | required | Label size and printer resolution |
 | `items` | list of blocks | required | What goes in the cells, in order |
 | `copies` | integer | `1` | How many times the item list repeats |
+| `mirror` | bool | `false` | Flip the finished label left to right, so it reads correctly through glass |
 | `[grid]` | table | | How the label is split into cells |
 | `[icons]` | table | | Where icons come from and their size |
 | `[text]` | table | | Font, size and caption placement |
 | `[style]` | table | | Defaults for borders, lines, padding and gaps |
 | `[output]` | table | | What gets written |
+
+For a clear label on the inside of a window, use the transparent roll preset and set `mirror = true` at the top level, before any table headers. peelbit flips the page after placing and rotating the items. The preview, item PNGs and direct print all use the mirrored artwork.
 
 ## label
 
@@ -252,8 +255,11 @@ All pixel icons drawn at one size share a whole number of dots per pixel, set by
 | --- | --- | --- | --- |
 | `font` | string | `pixel` | `pixel`, a `.toml` pixel font, a `.ttf`, `.otf` or `.ttc` file, or an installed font name such as `DejaVu Sans` |
 | `size_mm` | number | `2` | Height of a capital letter |
+| `shrink` | bool | `false` | Try smaller text sizes when an item overflows its cell or a border |
 | `position` | `below`, `right` | `below` | Where captions go |
 | `spacing_mm` | number | `0.5` | Space between a caption and its icon, QR code or barcode |
+
+With `[text] shrink = true`, peelbit starts at the requested sizes and reduces text, captions and table lettering together within each overflowing item. Padding and explicitly sized graphics keep their sizes. Pixel text stays at whole dots per pixel. If the item still cannot fit, peelbit reports the original warning or render error.
 
 The pixel font is 5 x 7 with 2 rows of descenders, in [assets/pixel-font.toml](https://github.com/claudiosanches/peelbit/blob/main/assets/pixel-font.toml). It prints a whole number of dots per pixel and rounds the size down to fit. At 203 dpi:
 

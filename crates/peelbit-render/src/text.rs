@@ -54,6 +54,23 @@ pub enum Font {
 }
 
 impl Font {
+    /// The smallest capital height to try when shrinking text.
+    pub(crate) fn min_cap(&self) -> u32 {
+        match self {
+            Font::Pixel(_) => CAP_ROWS,
+            Font::Outline { .. } => 1,
+        }
+    }
+
+    /// Returns the file path for a pixel or outline font specified by filename.
+    pub fn file_path(spec: &str) -> Option<&Path> {
+        let lower = spec.to_ascii_lowercase();
+        [".toml", ".ttf", ".otf", ".ttc"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+            .then(|| Path::new(spec))
+    }
+
     /// Loads a font.
     ///
     /// # Arguments
@@ -77,11 +94,8 @@ impl Font {
             return pixel_font(&text).with_context(|| format!("in {}", path.display()));
         }
         let mut db = Database::new();
-        let family = if [".ttf", ".otf", ".ttc"]
-            .iter()
-            .any(|ext| lower.ends_with(ext))
-        {
-            let path = base.join(spec);
+        let family = if let Some(file) = Self::file_path(spec) {
+            let path = base.join(file);
             db.load_font_file(&path)
                 .with_context(|| format!("reading {}", path.display()))?;
             db.faces()

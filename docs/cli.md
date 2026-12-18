@@ -12,8 +12,12 @@ peelbit [OPTIONS] [CONFIG]
 | `--data FILE` | Data for a Lua config: a CSV or TSV file with a header row, or a JSON file. The script reads it as the global `data`. See [Data files](config.md#data-files). |
 | `--list` | Show the label presets and built-in pixel icons, then exit |
 | `--json` | Print the summary, warnings and errors as JSON on stdout |
+| `--schema` | Print the label config's JSON Schema for editors and AI tools. |
+| `--watch` | Render initially and again when an input file changes. Stop with Ctrl+C. |
 | `--print` | Send the labels to the printer after writing them. See [Printing](printing.md). |
-| `--labels LIST` | With `--print`, print only these labels, in this order. Labels count from 1, as in `label-1.png`: `3`, `1,4-9`, or `6-` for 6 to the last. |
+| `--print-png FILE` | Print a PNG directly. Repeat the option for multiple files. See [Print an existing PNG](printing.md#print-an-existing-png). |
+| `--label PRESET` | Label size, resolution and paper preset for `--print-png`. If omitted, use the default label from the user config. |
+| `--labels LIST` | With `--print` or `--print-png`, print only these labels, in this order. Labels count from 1: `3`, `1,4-9`, or `6-` for 6 to the last. |
 | `--printer DEVICE` | The printer: a configured name from `config.toml`, a Bluetooth address such as `AA:BB:CC:DD:EE:FF` (classic or BLE on Linux, optionally prefixed with `bt:` or `ble:`), or a serial port such as `/dev/ttyACM0` or `COM4`. Defaults to `$PEELBIT_PRINTER`, then `config.toml`. |
 | `--density N` | Print darkness, 1 to 5. Overrides per-printer and global `density` in `config.toml`, else defaults to the printer's own: 2 on a D110 (1 to 3), 3 on a D110-M (1 to 5). |
 | `--printer-info` | Show the printer's model, battery, firmware and loaded roll, then exit. Uses no label. |
@@ -36,6 +40,16 @@ peelbit label.toml --json              # machine-readable result
 peelbit tags.lua --data tags.csv       # one label per spreadsheet row
 peelbit label.toml --print             # render, then print
 ```
+
+## Editor completion
+
+Save the schema beside your TOML file with `peelbit --schema > peelbit.schema.json`. In a Taplo-based editor, add `#:schema ./peelbit.schema.json` at the top of your TOML file. The same schema describes the structure of the table a Lua config returns. Run peelbit to check preset names, which fields go together, and whether the content fits. [Taplo schema directives](https://taplo.tamasfe.dev/configuration/directives.html)
+
+## Watch for changes
+
+Run `peelbit label.toml --watch` while editing a design. It watches the config, the user config, any `--data` file, and PNGs, SVGs, font files and pixel icon files referenced by the config. When a save has an error, it reports the problem and keeps watching for the next edit. `--watch` is for rendering previews. Use a separate `--print` command when the design is ready.
+
+With `--watch --json`, stdout carries one JSON object per render attempt, on its own line. A failed attempt carries the same `ok: false` and `error` fields as a one-shot failure.
 
 ## Output files
 

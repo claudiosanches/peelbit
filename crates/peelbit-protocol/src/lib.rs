@@ -19,6 +19,7 @@ impl<T: Read + Write> Link for T {}
 
 /// The kind of label roll, which tells the printer how to find where each label starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Paper {
     /// Labels separated by gaps.

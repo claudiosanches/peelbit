@@ -2,6 +2,7 @@
 
 mod select;
 mod user;
+mod watch;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use peelbit_render::block::{IconKey, Renderer, icon_key};
 use peelbit_render::config::{self, Block, Config, Graphic, IconOptions, Kind, Label};
 use peelbit_render::layout::Layout;
 use peelbit_render::text::Font;
-use peelbit_render::{icons, output};
+use peelbit_render::{icons, image, output};
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -24,6 +25,11 @@ use unicode_normalization::char::is_combining_mark;
 /// PNGs at the printer's exact resolution.
 #[derive(Parser)]
 #[command(version, about)]
+#[command(group(clap::ArgGroup::new("print_mode").args(["print", "print_pngs"])))]
+#[command(group(clap::ArgGroup::new("info_mode").multiple(true).args([
+    "list", "printer_info", "printers", "save_printer", "remove_printer", "scan",
+    "completions", "man", "skill"
+])))]
 struct Cli {
     /// Config file, TOML or Lua. Defaults to peelbit.toml or peelbit.lua in the current directory.
     #[arg(value_hint = ValueHint::FilePath)]
@@ -41,12 +47,25 @@ struct Cli {
     /// Print the summary, warnings and errors as JSON on stdout.
     #[arg(long)]
     json: bool,
+    /// Print the label config's JSON Schema and exit.
+    #[arg(long, conflicts_with_all = ["config", "out", "data", "print_mode", "watch", "info_mode"])]
+    schema: bool,
+    /// Rerender whenever the config or an input file changes, until interrupted.
+    #[arg(long, conflicts_with_all = ["print_mode", "info_mode"])]
+    watch: bool,
     /// Send the labels to the printer after writing them.
     #[arg(long)]
     print: bool,
+    /// Print a PNG directly. Repeat to print several files in order.
+    #[arg(long = "print-png", value_name = "PNG", value_hint = ValueHint::FilePath,
+        conflicts_with_all = ["config", "out", "data", "info_mode"])]
+    print_pngs: Vec<PathBuf>,
+    /// Label preset for --print-png. Defaults to the label in the user config.
+    #[arg(long, value_name = "PRESET", requires = "print_pngs")]
+    label: Option<String>,
     /// Print only these labels, counting from 1, in this order: such as 3, 1,4-9 or
     /// 6- for 6 to the end.
-    #[arg(long, value_name = "LIST", requires = "print")]
+    #[arg(long, value_name = "LIST", requires = "print_mode")]
     labels: Option<select::Selection>,
     /// Printer: a configured name from config.toml, a Bluetooth address such as
     /// AA:BB:CC:DD:EE:FF (Linux, classic or BLE), or a serial port such as
@@ -90,6 +109,9 @@ struct Cli {
 
 /// The skill that `--skill` prints.
 const SKILL: &str = include_str!("../../../assets/skill.md");
+
+/// Default config names, in lookup order.
+const DEFAULT_CONFIGS: [&str; 2] = ["peelbit.toml", "peelbit.lua"];
 
 /// What a run produced, printed as text or JSON.
 #[derive(Serialize)]
@@ -187,6 +209,10 @@ fn main() -> ExitCode {
         clap_mangen::Man::new(Cli::command())
             .render(&mut std::io::stdout())
             .map_err(Into::into)
+    } else if cli.schema {
+        serde_json::to_string_pretty(&config::schema())
+            .map(|schema| println!("{schema}"))
+            .map_err(Into::into)
     } else if cli.skill {
         print!("{SKILL}");
         Ok(())
@@ -208,22 +234,31 @@ fn main() -> ExitCode {
         user::load().and_then(|u| printer_info(&u, cli.printer.as_deref(), json))
     } else if cli.scan {
         scan(json)
+    } else if cli.watch {
+        watch::run(&cli)
+    } else if !cli.print_pngs.is_empty() {
+        user::load().and_then(|u| print_pngs(&cli, &u))
     } else {
-        user::load().and_then(|u| run(cli, &u).map(|summary| print_summary(&summary, json)))
+        user::load().and_then(|u| run(&cli, &u).map(|summary| print_summary(&summary, json)))
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) if json => {
-            println!(
-                "{}",
-                serde_json::json!({ "ok": false, "error": format!("{e:#}") })
-            );
-            ExitCode::FAILURE
-        }
         Err(e) => {
-            eprintln!("error: {e:#}");
+            print_error(&e, json);
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Reports an error in the selected output format.
+fn print_error(error: &anyhow::Error, json: bool) {
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({ "ok": false, "error": format!("{error:#}") })
+        );
+    } else {
+        eprintln!("error: {error:#}");
     }
 }
 
@@ -288,13 +323,15 @@ fn print_summary(summary: &Summary, json: bool) {
 /// # Errors
 ///
 /// If the config is invalid, an icon or font cannot be loaded, or a file cannot be written.
-fn run(cli: Cli, user: &user::Loaded) -> Result<Summary> {
-    let path = match cli.config {
-        Some(path) => path,
-        None => default_config()?,
-    };
+fn run(cli: &Cli, user: &user::Loaded) -> Result<Summary> {
+    let path = config_path(cli)?;
     let cfg = config::load(&path, cli.data.as_deref())?;
-    let base = path.parent().unwrap_or(Path::new("")).to_path_buf();
+    render_config(cli, user, &path, &cfg)
+}
+
+/// Renders and writes a loaded config, then sends the labels to the printer if requested.
+fn render_config(cli: &Cli, user: &user::Loaded, path: &Path, cfg: &Config) -> Result<Summary> {
+    let base = path.parent().unwrap_or(Path::new(""));
     let presets = config::presets_with(&user.config.presets)?;
     let label_spec = cfg
         .label
@@ -326,7 +363,7 @@ fn run(cli: Cli, user: &user::Loaded) -> Result<Summary> {
             unique.push(item);
         }
     }
-    let rendered = render_items(&unique, &cfg, &base, &label, &layout)?;
+    let rendered = render_items(&unique, cfg, base, &label, &layout)?;
     warnings.extend(rendered.warnings);
     let contents = &rendered.contents;
     let fits = |bm: &Bitmap| bm.width as f64 <= layout.cell_w && bm.height as f64 <= layout.cell_h;
@@ -343,24 +380,15 @@ fn run(cli: Cli, user: &user::Loaded) -> Result<Summary> {
         .map(|item| unique.iter().position(|u| *u == item).unwrap_or(0))
         .collect();
 
-    let out = cli.out.unwrap_or_else(|| cfg.output.dir.clone());
+    let out = cli.out.clone().unwrap_or_else(|| cfg.output.dir.clone());
     let out = std::path::absolute(&out).unwrap_or(out);
     prepare_out(&out)?;
-    let labels = write_labels(&cfg, &layout, &label, contents, &slots, &out)?;
-    write_items(&cfg, &layout, &label, contents, &out)?;
+    let labels = write_labels(cfg, &layout, &label, contents, &slots, &out)?;
+    write_items(cfg, &layout, &label, contents, &out)?;
     let preview = out.join("preview.png");
     output::write_preview(&labels, cfg.output.preview_scale, &preview)?;
     let printed = match cli.print {
-        true => print_labels(
-            &labels,
-            cli.labels.as_ref(),
-            &label,
-            user,
-            cli.printer.as_deref(),
-            cli.density,
-            cli.json,
-            &mut warnings,
-        )?,
+        true => print_labels(&labels, &label, user, cli, &mut warnings)?,
         false => 0,
     };
 
@@ -415,6 +443,65 @@ fn open_printer(device: &str) -> Result<niimbot::Printer> {
     niimbot::Printer::connect(link::open(device)?)
 }
 
+/// Decodes and fits each PNG to the chosen label before opening the printer.
+fn print_pngs(cli: &Cli, user: &user::Loaded) -> Result<()> {
+    let preset = cli.label.clone().map(config::LabelSpec::Preset);
+    let label = preset
+        .as_ref()
+        .or(user.config.label.as_ref())
+        .ok_or_else(|| {
+            anyhow!("--print-png needs --label PRESET or a default label in the user config")
+        })?
+        .resolve_with(&config::presets_with(&user.config.presets)?)?;
+    let layout = Layout::new(&label, &config::GridOptions::default())?;
+    let cell = layout.cell(0);
+    let (x, y, right, bottom) = layout.printable;
+    let cell = (
+        cell.0.max(x),
+        cell.1.max(y),
+        cell.2.min(right),
+        cell.3.min(bottom),
+    );
+    let mut pages = Vec::new();
+    for path in &cli.print_pngs {
+        let source = image::load_canvas(path)?;
+        let page = if (source.width, source.height) == (layout.width, layout.height) {
+            let mut page = source;
+            page.threshold();
+            page
+        } else {
+            let w = (cell.2 - cell.0).max(0) as u32;
+            let h = (cell.3 - cell.1).max(0) as u32;
+            let fitted = image::render(&source, None, w, h, false)
+                .with_context(|| format!("fitting {} to the label", path.display()))?;
+            let mut page = Bitmap::new(layout.width, layout.height);
+            Layout::place(&mut page, &fitted, cell, false);
+            page
+        };
+        if page.ink_box().is_none() {
+            bail!(
+                "{}: nothing to print after converting to black and white",
+                path.display()
+            );
+        }
+        pages.push(page);
+    }
+    let mut warnings = Vec::new();
+    let printed = print_labels(&pages, &label, user, cli, &mut warnings)?;
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({ "ok": true, "printed": printed, "warnings": warnings })
+        );
+    } else {
+        for warning in warnings {
+            eprintln!("warning: {warning}");
+        }
+        println!("print  {printed} label(s) sent to the printer");
+    }
+    Ok(())
+}
+
 /// Sends labels to the printer, turned to its print head.
 ///
 /// Returns how many were printed.
@@ -422,12 +509,9 @@ fn open_printer(device: &str) -> Result<niimbot::Printer> {
 /// # Arguments
 ///
 /// * `labels` - The labels as written.
-/// * `selection` - The labels to print, or None for all.
 /// * `label` - The label size, for the print head width.
 /// * `user` - Loaded user configuration.
-/// * `device` - The printer name, address or port, if given on CLI / env.
-/// * `density` - Print darkness, or None for config / model default.
-/// * `quiet` - Leave stderr alone, for JSON output.
+/// * `cli` - Print selection, printer, density and output format overrides.
 /// * `warnings` - Where to add problems that do not stop the print.
 ///
 /// # Errors
@@ -435,25 +519,21 @@ fn open_printer(device: &str) -> Result<niimbot::Printer> {
 /// If the selection names a missing label, the printer cannot be reached, is a
 /// model peelbit cannot print on, does not take the density or resolution, holds
 /// a different kind of roll, a label does not fit its head, or printing fails.
-#[allow(clippy::too_many_arguments)]
 fn print_labels(
     labels: &[Bitmap],
-    selection: Option<&select::Selection>,
     label: &Label,
     user: &user::Loaded,
-    device: Option<&str>,
-    density: Option<u8>,
-    quiet: bool,
+    cli: &Cli,
     warnings: &mut Vec<String>,
 ) -> Result<usize> {
     use niimbot::{Feed, Task};
-    let picked = match selection {
+    let picked = match &cli.labels {
         Some(selection) => selection.pick(labels.len())?,
         None => (0..labels.len()).collect(),
     };
-    let target = user
-        .config
-        .resolve_printer(device, density, user.path.as_deref())?;
+    let target =
+        user.config
+            .resolve_printer(cli.printer.as_deref(), cli.density, user.path.as_deref())?;
     let mut printer = open_printer(&target.device)?;
     let density = target.density;
     let id = printer.model_id()?;
@@ -520,7 +600,7 @@ fn print_labels(
     let total = pages.len();
     printer
         .print(task, label.paper, &pages, density, |n| {
-            if !quiet {
+            if !cli.json {
                 eprintln!("printing label {} ({n} of {total})", picked[n - 1] + 1);
             }
         })
@@ -646,13 +726,16 @@ fn hundredths(mm: f64) -> f64 {
     (mm * 100.0).round() / 100.0
 }
 
-/// Returns peelbit.toml or peelbit.lua in the current directory, whichever exists.
+/// Returns the requested config or the first existing default config.
 ///
 /// # Errors
 ///
-/// If neither exists here.
-fn default_config() -> Result<PathBuf> {
-    ["peelbit.toml", "peelbit.lua"]
+/// If no config was given and neither default exists.
+fn config_path(cli: &Cli) -> Result<PathBuf> {
+    if let Some(path) = &cli.config {
+        return Ok(path.clone());
+    }
+    DEFAULT_CONFIGS
         .into_iter()
         .map(PathBuf::from)
         .find(|path| path.is_file())
@@ -987,16 +1070,7 @@ fn render_items(
         false => None,
     };
 
-    let mut renderer = Renderer {
-        cfg,
-        label,
-        icons: &icons,
-        font: font.as_ref(),
-        base,
-        images: HashMap::new(),
-        text_dots: None,
-        warnings: Vec::new(),
-    };
+    let mut renderer = Renderer::new(cfg, label, &icons, font.as_ref(), base);
     let (cell_w, cell_h) = (layout.cell_w.floor() as u32, layout.cell_h.floor() as u32);
     let mut contents = Vec::new();
     let mut used: Vec<String> = Vec::new();
@@ -1157,6 +1231,9 @@ fn write_labels(
             );
         }
         layout.guides(&mut bm, cfg.grid.guides);
+        if cfg.mirror {
+            bm.mirror();
+        }
         if cfg.output.threshold {
             bm.threshold();
         }
@@ -1195,6 +1272,9 @@ fn write_items(
         } else {
             content.bitmap.clone()
         };
+        if cfg.mirror {
+            bm.mirror();
+        }
         if cfg.output.threshold {
             bm.threshold();
         }

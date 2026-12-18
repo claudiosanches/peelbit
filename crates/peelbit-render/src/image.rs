@@ -1,5 +1,7 @@
 //! PNG images, scaled to printer dots and reduced to black and white.
 
+use std::fs::File;
+use std::io::BufReader;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -21,8 +23,17 @@ const BACKGROUND: u8 = 16;
 ///
 /// If the file cannot be read or decoded, or has nothing to print.
 pub fn load(path: &Path) -> Result<Bitmap> {
-    let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
+    let bm = load_canvas(path)?;
+    crop(&bm).ok_or_else(|| anyhow::anyhow!("{}: nothing to print", path.display()))
+}
+
+/// Loads PNG ink coverage, keeping the full canvas and any transparent margins.
+///
+/// # Errors
+/// If the file cannot be read or decoded.
+pub fn load_canvas(path: &Path) -> Result<Bitmap> {
+    let file = File::open(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut decoder = png::Decoder::new(BufReader::new(file));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder
         .read_info()
@@ -31,7 +42,9 @@ pub fn load(path: &Path) -> Result<Bitmap> {
         .output_buffer_size()
         .with_context(|| format!("{}: too large", path.display()))?;
     let mut buf = vec![0; size];
-    let info = reader.next_frame(&mut buf)?;
+    let info = reader
+        .next_frame(&mut buf)
+        .with_context(|| format!("decoding {}", path.display()))?;
     let channels = info.color_type.samples();
     let mut bm = Bitmap::new(info.width, info.height);
     for (i, px) in buf[..info.buffer_size()].chunks_exact(channels).enumerate() {
@@ -44,7 +57,7 @@ pub fn load(path: &Path) -> Result<Bitmap> {
         };
         bm.data[i] = ((255.0 - luma) * alpha / 255.0).round() as u8;
     }
-    crop(&bm).ok_or_else(|| anyhow::anyhow!("{}: nothing to print", path.display()))
+    Ok(bm)
 }
 
 /// Returns the brightness of a color, 0 to 255.
@@ -86,16 +99,19 @@ fn crop(bm: &Bitmap) -> Option<Bitmap> {
 ///
 /// If there is no room for the image.
 pub fn render(src: &Bitmap, side: Option<u32>, w: u32, h: u32, dither: bool) -> Result<Bitmap> {
+    if src.width == 0 || src.height == 0 {
+        bail!("the image has no pixels");
+    }
     let (sw, sh) = (src.width as f64, src.height as f64);
     let k = match side {
         Some(side) => side as f64 / sw.max(sh),
         None => (w as f64 / sw).min(h as f64 / sh),
     };
-    let tw = (sw * k).round() as u32;
-    let th = (sh * k).round() as u32;
-    if tw == 0 || th == 0 {
+    if k == 0.0 {
         bail!("no room for the image");
     }
+    let tw = (sw * k).round().max(1.0) as u32;
+    let th = (sh * k).round().max(1.0) as u32;
     let mut grey = resample(src, tw, th);
     if dither {
         floyd_steinberg(&mut grey);
@@ -189,6 +205,8 @@ mod tests {
         assert!(out.data.iter().all(|&v| v == 255));
         let fixed = render(&src, Some(10), 100, 30, false).unwrap();
         assert_eq!((fixed.width, fixed.height), (10, 5));
+        let narrow = render(&Bitmap::new(1, 600), None, 100, 30, false).unwrap();
+        assert_eq!((narrow.width, narrow.height), (1, 30));
     }
 
     #[test]

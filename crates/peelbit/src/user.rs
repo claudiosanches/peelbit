@@ -80,7 +80,7 @@ pub struct ResolvedPrinter {
 }
 
 /// Returns the user config file path and whether it was set explicitly via `PEELBIT_CONFIG`.
-fn config_path() -> (Option<PathBuf>, bool) {
+pub(crate) fn config_path() -> (Option<PathBuf>, bool) {
     let var = |name: &str| {
         std::env::var_os(name)
             .filter(|v| !v.is_empty())

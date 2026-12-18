@@ -16,6 +16,9 @@ use crate::codes::{self, BARCODE_QUIET, DATAMATRIX_QUIET, QR_QUIET};
 use crate::config::{Align, Block, Config, Graphic, Kind, Label, Spec, TableLines, TextPosition};
 use crate::text::{Font, Text};
 
+/// Warning emitted when a frame would clip its content.
+const BORDER_OVERFLOW: &str = "some content is larger than the space inside its border";
+
 /// Key of a rendered icon: its name and the bits of its size in millimeters.
 pub type IconKey = (String, u64);
 
@@ -42,14 +45,60 @@ pub struct Renderer<'a> {
     /// Folder that image paths are relative to.
     pub base: &'a Path,
     /// Images loaded so far, by path.
-    pub images: HashMap<PathBuf, Bitmap>,
+    images: HashMap<PathBuf, Bitmap>,
+    /// Percentage of the requested text sizes for the current render attempt.
+    text_percent: u32,
     /// Printer dots per pixel of the pixel font, once it was used.
     pub text_dots: Option<u32>,
     /// Problems worth reporting that do not stop the run.
     pub warnings: Vec<String>,
 }
 
-impl Renderer<'_> {
+/// Output and diagnostics from one attempt at rendering an item.
+struct RenderAttempt {
+    /// The drawn item, or why it could not be drawn at this size.
+    bitmap: Result<Bitmap>,
+    /// Warnings from this attempt alone.
+    warnings: Vec<String>,
+    /// The first pixel font size used, if any.
+    text_dots: Option<u32>,
+}
+
+impl RenderAttempt {
+    /// Whether the item and any framed content fit at this size.
+    fn fits(&self, w: u32, h: u32) -> bool {
+        self.bitmap
+            .as_ref()
+            .is_ok_and(|bm| bm.width <= w && bm.height <= h)
+            && !self
+                .warnings
+                .iter()
+                .any(|warning| warning == BORDER_OVERFLOW)
+    }
+}
+
+impl<'a> Renderer<'a> {
+    /// Creates a renderer with the assets already loaded for the run.
+    pub fn new(
+        cfg: &'a Config,
+        label: &'a Label,
+        icons: &'a HashMap<IconKey, Bitmap>,
+        font: Option<&'a Font>,
+        base: &'a Path,
+    ) -> Self {
+        Self {
+            cfg,
+            label,
+            icons,
+            font,
+            base,
+            images: HashMap::new(),
+            text_percent: 100,
+            text_dots: None,
+            warnings: Vec::new(),
+        }
+    }
+
     /// Draws a block into a space of `w` by `h` dots.
     ///
     /// # Arguments
@@ -62,7 +111,51 @@ impl Renderer<'_> {
     ///
     /// If a part of the block cannot be drawn or does not fit.
     pub fn render(&mut self, block: &Block, w: u32, h: u32) -> Result<Bitmap> {
-        self.block(block, w, h, false, (true, true))
+        if !self.cfg.text.shrink || self.font.is_none() {
+            return self.block(block, w, h, false, (true, true));
+        }
+
+        let warnings = std::mem::take(&mut self.warnings);
+        let text_dots = self.text_dots.take();
+        let mut chosen = self.attempt(block, w, h, 100);
+        if !chosen.fits(w, h) {
+            let mut has_text = false;
+            block.walk(&mut |part| {
+                has_text |= matches!(
+                    part.kind(),
+                    Ok(Kind::Text(_) | Kind::Graphic(_, Some(_)) | Kind::Table(_))
+                );
+            });
+            if has_text {
+                // Redraw the whole item so captions and tables keep their layout,
+                // and codes can use the room left by the smaller text.
+                for percent in (0..100).step_by(10).rev() {
+                    let attempt = self.attempt(block, w, h, percent);
+                    if attempt.fits(w, h) {
+                        chosen = attempt;
+                        break;
+                    }
+                }
+            }
+        }
+        self.text_percent = 100;
+        self.text_dots = text_dots.or(chosen.text_dots);
+        self.warnings = warnings;
+        for warning in chosen.warnings {
+            self.warn(&warning);
+        }
+        chosen.bitmap
+    }
+
+    /// Draws one candidate with fresh warning and text-size diagnostics.
+    fn attempt(&mut self, block: &Block, w: u32, h: u32, percent: u32) -> RenderAttempt {
+        self.text_percent = percent;
+        let bitmap = self.block(block, w, h, false, (true, true));
+        RenderAttempt {
+            bitmap,
+            warnings: std::mem::take(&mut self.warnings),
+            text_dots: self.text_dots.take(),
+        }
     }
 
     /// Converts millimeters to whole printer dots.
@@ -72,6 +165,13 @@ impl Renderer<'_> {
     /// * `mm` - Length in millimeters.
     fn dots(&self, mm: f64) -> u32 {
         self.label.dots(mm)
+    }
+
+    /// Gets the scaled capital height while preserving the font's minimum size.
+    fn text_cap(&self, font: &Font, size_mm: f64) -> u32 {
+        let size = self.dots(size_mm);
+        let scaled = (u64::from(size) * u64::from(self.text_percent) / 100) as u32;
+        scaled.max(size.min(font.min_cap()))
     }
 
     /// Draws a block, turned if it asks to be.
@@ -142,7 +242,7 @@ impl Renderer<'_> {
             let (iw, ih) = (w.saturating_sub(inset), h.saturating_sub(inset));
             let content = self.content(block, &spec, iw, ih, in_row, fill)?;
             if content.width > iw || content.height > ih {
-                self.warn("some content is larger than the space inside its border");
+                self.warn(BORDER_OVERFLOW);
             }
             let w = if fill.0 { w } else { content.width + inset };
             let h = if fill.1 { h } else { content.height + inset };
@@ -238,7 +338,7 @@ impl Renderer<'_> {
     fn text(&mut self, text: &str, size_mm: f64) -> Result<Text> {
         let font = self.font.ok_or_else(|| anyhow!("no font loaded"))?;
         let rendered = font
-            .render(text, self.dots(size_mm))
+            .render(text, self.text_cap(font, size_mm))
             .with_context(|| format!("text {text:?}"))?;
         self.text_dots = self.text_dots.or(rendered.dots);
         Ok(rendered)
@@ -494,7 +594,7 @@ impl Renderer<'_> {
         let lines = spec.lines.unwrap_or_default();
         let align = spec.align.unwrap_or(Align::Start);
         let font = self.font.ok_or_else(|| anyhow!("no font loaded"))?;
-        let (cap, descent) = font.metrics(self.dots(size_mm));
+        let (cap, descent) = font.metrics(self.text_cap(font, size_mm));
         let (cap, descent) = (cap as i64, descent as i64);
 
         let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
@@ -686,16 +786,7 @@ mod tests {
         let label = cfg.label.as_ref().unwrap().resolve().unwrap();
         let font = Font::load("pixel", Path::new("")).unwrap();
         let icons = HashMap::new();
-        let mut renderer = Renderer {
-            cfg: &cfg,
-            label: &label,
-            icons: &icons,
-            font: Some(&font),
-            base: Path::new(""),
-            images: HashMap::new(),
-            text_dots: None,
-            warnings: Vec::new(),
-        };
+        let mut renderer = Renderer::new(&cfg, &label, &icons, Some(&font), Path::new(""));
         renderer.render(&cfg.items[0], w, h).unwrap()
     }
 
@@ -704,6 +795,27 @@ mod tests {
         let bm = draw("{ text = 'A', border = true }", 100, 50);
         assert_eq!((bm.width, bm.height), (100, 50));
         assert_eq!((bm.get(0, 0), bm.get(99, 49), bm.get(50, 3)), (255, 255, 0));
+    }
+
+    #[test]
+    fn shrink_fits_a_row_and_preserves_whole_pixel_dots() {
+        let item = "{ row = [{ text = 'LEFT' }, { text = 'RIGHT' }], border = true }";
+        let mut cfg: Config = toml::from_str(&format!(
+            "label = 'niimbot-d110-30x12'\nitems = [{item}]\n[text]\nshrink = true"
+        ))
+        .unwrap();
+        let label = cfg.label.as_ref().unwrap().resolve().unwrap();
+        let font = Font::load("pixel", Path::new("")).unwrap();
+        let icons = HashMap::new();
+        let mut renderer = Renderer::new(&cfg, &label, &icons, Some(&font), Path::new(""));
+        let shrunk = renderer.render(&cfg.items[0], 84, 43).unwrap();
+        assert!(renderer.warnings.is_empty(), "{:?}", renderer.warnings);
+        assert_eq!(renderer.text_dots, Some(1));
+
+        cfg.text.shrink = false;
+        cfg.text.size_mm = 0.9;
+        let mut renderer = Renderer::new(&cfg, &label, &icons, Some(&font), Path::new(""));
+        assert_eq!(shrunk, renderer.render(&cfg.items[0], 84, 43).unwrap());
     }
 
     #[test]

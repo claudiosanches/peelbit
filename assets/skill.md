@@ -7,6 +7,8 @@ description: Design and print labels and stickers with peelbit on a Niimbot labe
 
 peelbit draws labels from a TOML or Lua config into 1-bit PNGs at the printer's exact resolution, and prints them. This page has everything needed to write a config. `peelbit --help` lists the options.
 
+`peelbit --schema` prints the JSON Schema for a label config. Use `peelbit --watch` to refresh the preview as inputs change.
+
 ## Steps
 
 1. Pick the preset for the loaded roll from [Presets](#presets). If the user has not said which roll is loaded, ask. `peelbit --printer-info` shows the roll's kind and the labels left, not its size.
@@ -51,6 +53,7 @@ columns = 2
 | `label` | user config or required | A preset name, or a `[label]` table. Optional if `~/.config/peelbit/config.toml` sets a default `label`. |
 | `items` | required | Blocks, one per grid cell, in order |
 | `copies` | `1` | How many times the item list repeats |
+| `mirror` | `false` | Flip the whole label left to right for a clear label applied inside glass |
 | `[grid]`, `[icons]`, `[text]`, `[style]`, `[output]` | | Options, below |
 
 Unknown keys and fields that do not apply are errors. TOML inline tables must fit on one line: use `[[items]]` sections for blocks with many fields. Paths are relative to the config.
@@ -133,6 +136,7 @@ A block is an icon name such as `"mic_off"`, or a table with one content field:
 | --- | --- | --- |
 | `font` | `pixel` | `pixel`, a `.ttf`, `.otf` or `.ttc` file, or an installed font name such as `DejaVu Sans` |
 | `size_mm` | `2` | Capital letter height |
+| `shrink` | `false` | Try smaller text, captions and table lettering when an item overflows |
 | `position` | `below` | Where captions go: `below` or `right` |
 | `spacing_mm` | `0.5` | Space between a caption and what it labels |
 
@@ -284,6 +288,8 @@ Print only when the user asks.
 2. Run `peelbit --printer-info --json` (or pass `--printer NAME_OR_ADDRESS`). It uses no label and reports the model, battery, and the loaded roll's `paper` and labels `left`. If the roll's `paper` differs from the preset's, use the preset for that roll.
 3. Run `peelbit peelbit.toml --print --json --printer ADDRESS`. `printed` counts the labels sent. `--density` sets darkness within the model's range: 1 to 3 on a D110 (2 by default), 1 to 5 on a D110-M (3 by default).
 4. Print one label first with `--labels 1`, and ask the user how it came out before printing the rest with `--labels 2-`. `--labels` takes labels counting from 1, as in `label-1.png`: `3`, `1,4-9`, or `6-` for 6 to the last.
+
+To print an existing PNG, use `peelbit --print-png artwork.png --label PRESET`. Repeat `--print-png` for each file. The image is fitted to the chosen label, and `--labels` selects by input order.
 
 | Error | Meaning |
 | --- | --- |

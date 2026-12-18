@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 
 [lints]

@@ -15,6 +15,7 @@ peelbit is built so an AI assistant can make labels on its own: it writes a conf
 Things that help:
 
 - `peelbit --list --json` gives the presets and pixel icon names.
+- `peelbit --schema` prints a JSON Schema for the config fields and block shapes.
 - Sizes are in millimeters. At 203 dpi, 1 mm is 8 dots. The pixel font's capitals are 7 pixels tall, so 0.9, 1.8, 2.7 and 3.5 mm give 1 to 4 dots per pixel, and sizes in between round down.
 - A QR code or barcode with 1 dot per module may not scan. The warning says so. Give the code more room, shorten its data, or use a larger label.
 - `text` with `\n` makes several lines. In TOML, write it inside `"..."`.

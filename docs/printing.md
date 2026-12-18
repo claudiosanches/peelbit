@@ -108,6 +108,16 @@ peelbit writes the files as usual, then sends the labels as one print job, one p
 - The label's `dpi` must match the printer's: 203, or 300 for the M2-H.
 - Each label prints once. For more, raise `copies` in the config, which repeats the item list, or run the command again. `--labels 2,2,2` prints label 2 three times.
 
+### Print an existing PNG
+
+```
+peelbit --print-png artwork.png --label niimbot-d110-40x12
+```
+
+If the PNG is already the label's size in printer dots, peelbit keeps its geometry. For any other size, it fits the image inside the label's margins and print area, keeping its proportions and centering it. Transparent pixels stay blank, and the image is converted to black and white. The same printer, roll and resolution checks apply as with `--print`.
+
+Repeat `--print-png` for one label per file. Use `--labels` to select by input order, starting at 1. Omit `--label` to use the `label` from your user config. With `--json`, the result contains `ok`, `printed` and `warnings`. The command sends the images directly and writes no output files.
+
 ### Problems
 
 | Message | Cause |

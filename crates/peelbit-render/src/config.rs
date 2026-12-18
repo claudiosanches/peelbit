@@ -4,22 +4,28 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The label presets that ship with peelbit.
 pub const PRESETS: &str = include_str!("../../../assets/presets.toml");
 
 /// A whole config file.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(title = "peelbit label config")]
 pub struct Config {
     /// Label size and printer resolution, or None to use the user config default.
     pub label: Option<LabelSpec>,
     /// What goes in the cells, in order.
+    #[schemars(length(min = 1))]
     pub items: Vec<Block>,
     /// How many times the item list repeats.
     #[serde(default = "one")]
     pub copies: usize,
+    /// Flip the finished label left to right, for viewing through glass.
+    #[serde(default)]
+    pub mirror: bool,
     /// How the label is split into cells.
     #[serde(default)]
     pub grid: GridOptions,
@@ -37,8 +43,16 @@ pub struct Config {
     pub output: OutputOptions,
 }
 
+/// Returns the JSON Schema for the data in a TOML config or the table returned by Lua.
+pub fn schema() -> schemars::Schema {
+    schemars::generate::SchemaSettings::draft07()
+        .for_deserialize()
+        .into_generator()
+        .into_root_schema_for::<Config>()
+}
+
 /// A label given as a preset name, or as a table that may start from a preset.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum LabelSpec {
     /// A preset name, as in `label = "niimbot-d110-30x12"`.
@@ -50,7 +64,7 @@ pub enum LabelSpec {
 pub use peelbit_protocol::Paper;
 
 /// Label fields as written in a config or preset. Unset fields come from the preset.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LabelTable {
     /// Preset to start from.
@@ -268,7 +282,8 @@ fn resolve_preset(
 ///
 /// A block is one cell's content. Rows and columns hold more blocks, so a cell can
 /// be laid out as a tree.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, JsonSchema)]
+#[schemars(untagged)]
 pub enum Block {
     /// An icon name, as in `items = ["mic_off"]`.
     Icon(String),
@@ -302,8 +317,10 @@ impl<'de> Deserialize<'de> for Block {
     }
 }
 
-/// A block written as a table. Which content field is set decides what it draws.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+/// A block written as a table. Choose one of `icon`, `image`, `qr`, `barcode`,
+/// `datamatrix`, `table`, `row`, `column`, `line = true`, or `text` on its own.
+/// An icon, image or code can also include `text` as a caption.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct Spec {
     /// Icon name.
@@ -321,8 +338,10 @@ pub struct Spec {
     /// Rows of text cells.
     pub table: Option<Vec<Vec<String>>>,
     /// Blocks side by side.
+    #[schemars(length(min = 1))]
     pub row: Option<Vec<Block>>,
     /// Blocks stacked top to bottom.
+    #[schemars(length(min = 1))]
     pub column: Option<Vec<Block>>,
     /// A straight line: vertical in a row, horizontal anywhere else.
     pub line: bool,
@@ -361,6 +380,7 @@ pub struct Spec {
     /// Space inside a border, inverted block or table cell, or around a plain block.
     pub padding_mm: Option<f64>,
     /// Clockwise turn in degrees: 0, 90, 180 or 270.
+    #[schemars(range(max = 270), extend("multipleOf" = 90))]
     pub rotate: Option<u16>,
 }
 
@@ -592,7 +612,7 @@ impl Block {
 }
 
 /// Barcode types.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Symbology {
     /// Code 128: any printable ASCII. Digits are packed two per symbol.
@@ -645,7 +665,7 @@ impl Symbology {
 }
 
 /// QR code error correction: how much damage the code survives, against its size.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Ecc {
     /// About 7%.
@@ -660,7 +680,7 @@ pub enum Ecc {
 }
 
 /// Which lines a table draws.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum TableLines {
     /// A frame and lines between every cell.
@@ -677,7 +697,7 @@ pub enum TableLines {
 }
 
 /// Alignment across a row or column, or of text in table cells.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Align {
     /// Top in a row, left in a column or table.
@@ -690,7 +710,7 @@ pub enum Align {
 }
 
 /// Defaults for borders, lines, padding and gaps.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct StyleOptions {
     /// Thickness of borders, table lines and lines.
@@ -715,7 +735,7 @@ impl Default for StyleOptions {
 }
 
 /// Where cut marks go.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Guides {
     /// No marks.
@@ -728,12 +748,14 @@ pub enum Guides {
 }
 
 /// How the label is split into cells.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct GridOptions {
     /// Cells per row.
+    #[schemars(range(min = 1))]
     pub columns: u32,
     /// Cells per column.
+    #[schemars(range(min = 1))]
     pub rows: u32,
     /// Space between cells.
     pub gap_mm: f64,
@@ -756,7 +778,7 @@ impl Default for GridOptions {
 }
 
 /// How much padding is cropped from SVG icons.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Trim {
     /// Crop the padding shared by all icons, keeping their relative sizes.
@@ -769,7 +791,7 @@ pub enum Trim {
 }
 
 /// An icon weight: a number for Material, a name for Phosphor.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Weight {
     /// A Material weight, 100 to 700.
@@ -789,7 +811,7 @@ impl std::fmt::Display for Weight {
 }
 
 /// Where icons come from and how big they are.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct IconOptions {
     /// pixel, material-rounded, material-sharp, material-outlined or phosphor.
@@ -820,7 +842,7 @@ impl Default for IconOptions {
 }
 
 /// Where text goes when an item has both an icon and text.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum TextPosition {
     /// Under the icon.
@@ -831,13 +853,15 @@ pub enum TextPosition {
 }
 
 /// Font, size and placement of text.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct TextOptions {
     /// `pixel`, a .toml pixel font, a .ttf, .otf or .ttc file, or an installed font name.
     pub font: String,
     /// Height of a capital letter.
     pub size_mm: f64,
+    /// Reduce text size when the item overflows its cell or a border.
+    pub shrink: bool,
     /// Where text goes next to an icon.
     pub position: TextPosition,
     /// Space between icon and text.
@@ -849,6 +873,7 @@ impl Default for TextOptions {
         Self {
             font: "pixel".into(),
             size_mm: 2.0,
+            shrink: false,
             position: TextPosition::Below,
             spacing_mm: 0.5,
         }
@@ -856,7 +881,7 @@ impl Default for TextOptions {
 }
 
 /// What gets written.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct OutputOptions {
     /// Output folder, relative to the current directory.

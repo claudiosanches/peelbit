@@ -308,6 +308,45 @@ items = [{ text = "ONE" }, { text = "TWO" }, { text = "THREE" }]
 }
 
 #[test]
+fn print_pngs_over_pty_with_label_selection() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pty-print-png");
+    std::fs::create_dir_all(&dir).unwrap();
+    let exact = dir.join("exact.png");
+    let resized = dir.join("resized.png");
+    for (path, w, h) in [(&exact, 240, 96), (&resized, 20, 16)] {
+        let mut image = peelbit_protocol::Bitmap::new(w, h);
+        image.fill_rect(1, 1, 3, 3, 255);
+        peelbit_render::output::write_label(&image, 203.0, path).unwrap();
+    }
+
+    let pty = PtyPrinter::start(FakeSpec {
+        model_id: 2320,
+        protocol_v4: true,
+        roll_paper: 1,
+        roll_total: 100,
+        roll_used: 0,
+        jam_page: 0,
+    });
+    let (ok, summary) = peelbit_json(&[
+        "--print-png",
+        exact.to_str().unwrap(),
+        "--print-png",
+        resized.to_str().unwrap(),
+        "--label",
+        "niimbot-d110-30x12",
+        "--labels",
+        "2,1,2",
+        "--printer",
+        &pty.slave_path,
+    ]);
+    let packets = pty.finish();
+    assert!(ok, "{summary}");
+    assert_eq!(summary["printed"], 3);
+    assert_eq!(summary["warnings"], serde_json::json!([]));
+    assert_eq!(packets.iter().filter(|p| p.cmd == 0xe3).count(), 3);
+}
+
+#[test]
 fn roll_mismatch_stops_and_low_roll_warns_over_pty() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pty-roll");
     std::fs::create_dir_all(&dir).unwrap();

@@ -14,10 +14,11 @@ csv.workspace = true
 datamatrix.workspace = true
 flate2.workspace = true
 mlua.workspace = true
-peelbit-protocol.workspace = true
+peelbit-protocol = { workspace = true, features = ["schemars"] }
 png.workspace = true
 qrcode.workspace = true
 resvg.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true
