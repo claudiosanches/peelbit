@@ -12,6 +12,7 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 - Material Symbols and Phosphor icons, downloaded once from npm and checked against pinned SHA-512 checksums. Unknown icon names get suggestions.
 - Built-in pixel icons and a pixel font with accents, and outline fonts from the system or a file.
 - `rotate` turns any block by 90, 180 or 270 degrees, and a label with its sides swapped prints in portrait.
+- `[grid] rotate` sets the default turn for each item. Table cells can turn their text independently.
 - A grid of items per label, with cut marks and copies.
 - Lua configs that run without access to the system, and `--data` to pass them rows from a CSV, TSV or JSON file.
 - `--json` for the summary, warnings and errors.

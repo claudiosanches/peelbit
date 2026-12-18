@@ -99,7 +99,7 @@ A block is an icon name such as `"mic_off"`, or a table with one content field:
 | `line_mm` | `style.line_mm` | border, table, line | Line thickness |
 | `radius_mm` | `style.radius_mm` | border, invert | Corner radius |
 | `padding_mm` | `style.padding_mm` with border, invert or table, else `0` | any | Space inside |
-| `rotate` | `0` | any but line | Clockwise turn: `90`, `180` or `270`, which reads bottom to top |
+| `rotate` | `grid.rotate` for items, `0` for nested blocks | any but line | Clockwise turn: `0`, `90`, `180` or `270`. `270` reads bottom to top. |
 
 ### Layout
 
@@ -107,7 +107,7 @@ A block is an icon name such as `"mic_off"`, or a table with one content field:
 - Icons, text and tables keep their size. Images and codes grow to fill what is left, with a whole number of dots per module, unless `size_mm` fixes them. A caption takes its room first.
 - In a row or column, fixed blocks go first. Images, codes, `grow` blocks, and rows or columns holding them split the rest equally.
 - A `border` or `invert` block that is the item fills the cell. In a row it spans the row's height, in a column the column's width.
-- Table columns are as wide as their widest cell.
+- Table columns are as wide as their widest cell. Use `{ text = "IN", rotate = 270 }` in place of a string to turn the text inside one cell.
 - A block with `rotate = 90` or `270` is laid out with its space's sides swapped, then turned (`align` and caption `position` apply before the turn). A turned barcode runs along the height. A turned `invert` block in a row makes a sideways tab the row's height.
 
 ### grid
@@ -118,6 +118,7 @@ A block is an icon name such as `"mic_off"`, or a table with one content field:
 | `gap_mm` | `0.5` | Space between cells |
 | `guides` | `ticks` | Cut marks: `none`, `ticks` in the margin, or dotted `lines` through the gaps |
 | `invert` | `false` | Reverse video for every cell |
+| `rotate` | `0` | Default clockwise turn for each item: `0`, `90`, `180` or `270`. An item can override it with its own `rotate`. |
 
 ### icons
 

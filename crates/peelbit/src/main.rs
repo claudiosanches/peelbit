@@ -13,7 +13,7 @@ use clap::{CommandFactory, Parser, ValueHint};
 use peelbit_niimbot::{self as niimbot, link, scan};
 use peelbit_protocol::Bitmap;
 use peelbit_render::block::{IconKey, Renderer, icon_key};
-use peelbit_render::config::{self, Block, Config, Graphic, IconOptions, Kind, Label};
+use peelbit_render::config::{self, Block, Config, Graphic, IconOptions, Kind, Label, TableCell};
 use peelbit_render::layout::Layout;
 use peelbit_render::text::Font;
 use peelbit_render::{icons, image, output};
@@ -1126,10 +1126,12 @@ fn item_stem(item: &Block) -> String {
         if spec.qr.is_some() {
             parts.push("qr".into());
         }
-        let first_cell = spec
-            .table
-            .as_ref()
-            .map(|rows| rows.iter().flatten().next().map_or("table", String::as_str));
+        let first_cell = spec.table.as_ref().map(|rows| {
+            rows.iter()
+                .flatten()
+                .next()
+                .map_or("table", TableCell::text)
+        });
         let codes = [spec.barcode.as_deref(), spec.datamatrix.as_deref()];
         for text in codes
             .into_iter()

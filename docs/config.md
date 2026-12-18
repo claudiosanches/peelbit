@@ -101,7 +101,7 @@ An item is a block. A block is either an icon name, as in `"mic_off"`, or a tabl
 | `line_mm` | number | `style.line_mm` | border, table, line | Line thickness |
 | `radius_mm` | number | `style.radius_mm` | border, invert | Corner radius |
 | `padding_mm` | number | `style.padding_mm` for border, invert and table, else `0` | any | Space inside a border, inverted box or table cell, or around a plain block |
-| `rotate` | `0`, `90`, `180`, `270` | `0` | any but line | Turn the block clockwise, by degrees. `270` reads bottom to top. |
+| `rotate` | `0`, `90`, `180`, `270` | `grid.rotate` for items, `0` for nested blocks | any but line | Turn the block clockwise, by degrees. `270` reads bottom to top. |
 
 ### Layout
 
@@ -118,7 +118,7 @@ The item gets its whole cell, and the result is centered in it. A block that end
 - In a row or column, fixed blocks are drawn first. Images, codes, blocks with `grow`, and rows or columns that hold any of them split the space left over equally. Images and 2D codes with `size_mm` stay fixed. A `grow` block keeps its whole share, with its content centered.
 - A `line` spans the other blocks of its row or column.
 - A block with `rotate = 90` or `270` is laid out in its space with the width and height swapped, then turned with its border and padding. `align` and caption `position` apply before the turn. It follows the rules above in that frame: a turned barcode runs along the height, and a turned block with a border spans a row's height and wraps its content across.
-- In a table, each column is as wide as its widest cell. Cells in a row share a baseline, and every row leaves room for descenders, so one-line rows are the same height. Short rows get empty cells.
+- In a table, each column is as wide as its widest cell. Upright text in a row shares a baseline, with room for descenders. For a turned cell, use `{ text = "IN", rotate = 270 }` in place of a string. The row and column make room for the turned text, which is centered vertically and follows the table's horizontal `align`. Short rows get empty cells.
 
 ### Examples
 
@@ -223,8 +223,9 @@ A barcode needs about 10 blank modules on each side, which `quiet` keeps. A Code
 | `gap_mm` | number | `0.5` | Space between cells |
 | `guides` | `none`, `ticks`, `lines` | `ticks` | Cut marks: short ticks in the margin, or dotted lines through the gaps. They stop where the print head does not reach, so on a 14 mm label the ticks along the long edges are left out: use `lines`. |
 | `invert` | bool | `false` | Reverse video for every cell |
+| `rotate` | `0`, `90`, `180`, `270` | `0` | Turn each item clockwise in its cell. An item with its own `rotate` uses that value, including `0` to stay upright. |
 
-The run prints the cell size, which is the size of each piece once cut.
+Grid rotation leaves the label size, cell order and cut marks in place. The run prints the cell size, which is the size of each piece once cut.
 
 ## icons
 

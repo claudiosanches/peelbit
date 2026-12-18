@@ -42,6 +42,14 @@ Shows: a row, a QR code filling the space the table leaves, a table with lines b
 
 Shows: a framed column with rounded corners, reverse video, a barcode with a caption, items made from a list in Lua.
 
+## Power supply label
+
+[examples/rotation.toml](../examples/rotation.toml) puts a sideways power supply ID beside a voltage table on a 40 × 12 mm label.
+
+![A sideways power supply ID next to a voltage table with turned IN and OUT headings](../demo/rotation.png)
+
+`[grid] rotate = 270` turns the ID and its frame together. The table stays upright with `rotate = 0`, and its IN and OUT headings each turn inside their own cell.
+
 ## Storage bins
 
 [examples/bins.lua](https://github.com/claudiosanches/peelbit/blob/main/examples/bins.lua): a Data Matrix code with the bin's id, beside its name and shelf.

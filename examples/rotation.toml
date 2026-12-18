@@ -1,0 +1,26 @@
+label = { preset = "niimbot-d110-40x12", margin_mm = 1 }
+
+# The grid turns this whole item, including the header and frame.
+[[items]]
+border = true
+column = [
+  { text = "POWER", invert = true },
+  { text = "PSU 1" },
+]
+
+# Keep the table upright and turn the input and output headings within their cells.
+[[items]]
+rotate = 0
+align = "center"
+table = [
+  [{ text = "IN", rotate = 270 }, "110 V"],
+  [{ text = "OUT", rotate = 270 }, "12 V"],
+]
+
+[grid]
+columns = 2
+guides = "lines"
+rotate = 270
+
+[text]
+size_mm = 1.9

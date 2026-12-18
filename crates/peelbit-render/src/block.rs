@@ -13,7 +13,9 @@ use anyhow::{Context, Result, anyhow};
 
 use crate::bitmap::Bitmap;
 use crate::codes::{self, BARCODE_QUIET, DATAMATRIX_QUIET, QR_QUIET};
-use crate::config::{Align, Block, Config, Graphic, Kind, Label, Spec, TableLines, TextPosition};
+use crate::config::{
+    Align, Block, Config, Graphic, Kind, Label, Spec, TableCell, TableLines, TextPosition,
+};
 use crate::text::{Font, Text};
 
 /// Warning emitted when a frame would clip its content.
@@ -64,6 +66,14 @@ struct RenderAttempt {
     text_dots: Option<u32>,
 }
 
+/// A table cell's text in its final orientation.
+struct CellBitmap {
+    /// The ink bounds after any turn.
+    bitmap: Bitmap,
+    /// The row where the capitals start. Turned text is vertically centered.
+    cap_top: Option<i64>,
+}
+
 impl RenderAttempt {
     /// Whether the item and any framed content fit at this size.
     fn fits(&self, w: u32, h: u32) -> bool {
@@ -112,7 +122,7 @@ impl<'a> Renderer<'a> {
     /// If a part of the block cannot be drawn or does not fit.
     pub fn render(&mut self, block: &Block, w: u32, h: u32) -> Result<Bitmap> {
         if !self.cfg.text.shrink || self.font.is_none() {
-            return self.block(block, w, h, false, (true, true));
+            return self.block(block, w, h, false, (true, true), self.cfg.grid.rotate);
         }
 
         let warnings = std::mem::take(&mut self.warnings);
@@ -150,7 +160,7 @@ impl<'a> Renderer<'a> {
     /// Draws one candidate with fresh warning and text-size diagnostics.
     fn attempt(&mut self, block: &Block, w: u32, h: u32, percent: u32) -> RenderAttempt {
         self.text_percent = percent;
-        let bitmap = self.block(block, w, h, false, (true, true));
+        let bitmap = self.block(block, w, h, false, (true, true), self.cfg.grid.rotate);
         RenderAttempt {
             bitmap,
             warnings: std::mem::take(&mut self.warnings),
@@ -186,6 +196,7 @@ impl<'a> Renderer<'a> {
     /// * `h` - Available height in dots.
     /// * `in_row` - Whether the parent is a row, which makes a line vertical.
     /// * `fill` - Whether a border or reverse video spans the whole width and height.
+    /// * `default_rotation` - Grid rotation in degrees for items, zero for their children.
     ///
     /// # Errors
     ///
@@ -197,8 +208,9 @@ impl<'a> Renderer<'a> {
         h: u32,
         in_row: bool,
         fill: (bool, bool),
+        default_rotation: u16,
     ) -> Result<Bitmap> {
-        let quarters = u32::from(block.spec().rotate.unwrap_or(0) / 90);
+        let quarters = u32::from(block.spec().rotate.unwrap_or(default_rotation) / 90);
         if quarters % 2 == 1 {
             let bm = self.framed(block, h, w, in_row, (fill.1, fill.0))?;
             return Ok(bm.turn(quarters));
@@ -498,7 +510,7 @@ impl<'a> Renderer<'a> {
             } else if grows(block) {
                 growing.push(i);
             } else {
-                let bm = self.block(block, w, h, horizontal, first)?;
+                let bm = self.block(block, w, h, horizontal, first, 0)?;
                 used += along(&bm);
                 drawn[i] = Some(bm);
             }
@@ -512,7 +524,7 @@ impl<'a> Renderer<'a> {
             } else {
                 (cross, share)
             };
-            let mut bm = self.block(&blocks[i], bw, bh, horizontal, (true, true))?;
+            let mut bm = self.block(&blocks[i], bw, bh, horizontal, (true, true), 0)?;
             // An explicit grow keeps its whole share, with the content centered.
             if blocks[i].spec().grow && along(&bm) < share {
                 let mut wide = if horizontal {
@@ -534,7 +546,7 @@ impl<'a> Renderer<'a> {
             let (bw, bh) = if horizontal { (w, thick) } else { (thick, h) };
             for (i, block) in blocks.iter().enumerate() {
                 if drawn[i].is_some() && !grows(block) && spans(block) {
-                    drawn[i] = Some(self.block(block, bw, bh, horizontal, span_across)?);
+                    drawn[i] = Some(self.block(block, bw, bh, horizontal, span_across, 0)?);
                 }
             }
         }
@@ -543,7 +555,7 @@ impl<'a> Renderer<'a> {
         for (i, block) in blocks.iter().enumerate() {
             if is_line(block) {
                 let (bw, bh) = if horizontal { (w, span) } else { (span, h) };
-                drawn[i] = Some(self.block(block, bw, bh, horizontal, (true, true))?);
+                drawn[i] = Some(self.block(block, bw, bh, horizontal, (true, true), 0)?);
             }
         }
 
@@ -575,8 +587,8 @@ impl<'a> Renderer<'a> {
 
     /// Draws a table of text cells with the lines it asks for.
     ///
-    /// Cells in a row share a baseline, and every row has room for descenders, so
-    /// rows of one line are the same height.
+    /// Upright cells share a baseline and leave room for descenders. Turned cells
+    /// use their rotated ink bounds and are centered vertically in the row.
     ///
     /// # Arguments
     ///
@@ -586,7 +598,7 @@ impl<'a> Renderer<'a> {
     /// # Errors
     ///
     /// If a cell's text cannot be drawn.
-    fn table(&mut self, spec: &Spec, rows: &[Vec<String>]) -> Result<Bitmap> {
+    fn table(&mut self, spec: &Spec, rows: &[Vec<TableCell>]) -> Result<Bitmap> {
         let style = &self.cfg.style;
         let size_mm = spec.text_size_mm.unwrap_or(self.cfg.text.size_mm);
         let t = self.dots(spec.line_mm.unwrap_or(style.line_mm)) as i64;
@@ -598,15 +610,31 @@ impl<'a> Renderer<'a> {
         let (cap, descent) = (cap as i64, descent as i64);
 
         let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-        let mut cells: Vec<Vec<Option<Text>>> = Vec::new();
-        for row in rows {
-            let mut out = Vec::new();
+        let mut cells = Vec::with_capacity(rows.len());
+        for (i, row) in rows.iter().enumerate() {
+            let mut out = Vec::with_capacity(columns);
             for j in 0..columns {
-                let text = row.get(j).map(String::as_str).unwrap_or("");
-                out.push(match text.trim().is_empty() {
-                    true => None,
-                    false => Some(self.text(text, size_mm)?),
-                });
+                let drawn = match row.get(j) {
+                    Some(cell) if !cell.text().trim().is_empty() => {
+                        let text = self
+                            .text(cell.text(), size_mm)
+                            .with_context(|| format!("table[{i}][{j}]"))?;
+                        let quarters = cell.quarters();
+                        Some(if quarters == 0 {
+                            CellBitmap {
+                                bitmap: text.bitmap,
+                                cap_top: Some(i64::from(text.cap_top)),
+                            }
+                        } else {
+                            CellBitmap {
+                                bitmap: text.bitmap.turn(quarters),
+                                cap_top: None,
+                            }
+                        })
+                    }
+                    _ => None,
+                };
+                out.push(drawn);
             }
             cells.push(out);
         }
@@ -628,17 +656,24 @@ impl<'a> Renderer<'a> {
                     .unwrap_or(0)
             })
             .collect();
-        // Rows above and below the capital line, per row.
+        // Keep upright text on a common capital line. A taller turned cell
+        // increases the row height around the upright text.
         let extents: Vec<(i64, i64)> = cells
             .iter()
             .map(|row| {
-                let texts = row.iter().flatten();
-                let above = texts.clone().map(|c| c.cap_top as i64).max().unwrap_or(0);
-                let below = texts
-                    .map(|c| c.bitmap.height as i64 - c.cap_top as i64)
-                    .max()
-                    .unwrap_or(0);
-                (above.max(0), below.max(cap + descent))
+                let (mut above, mut below, mut turned_height) = (0, cap + descent, 0);
+                for cell in row.iter().flatten() {
+                    let height = i64::from(cell.bitmap.height);
+                    if let Some(top) = cell.cap_top {
+                        above = above.max(top);
+                        below = below.max(height - top);
+                    } else {
+                        turned_height = turned_height.max(height);
+                    }
+                }
+                let upright_height = above + below;
+                let height = upright_height.max(turned_height);
+                (above + (height - upright_height) / 2, height)
             })
             .collect();
 
@@ -646,14 +681,14 @@ impl<'a> Renderer<'a> {
             + col_w.iter().map(|w| w + 2 * pad).sum::<i64>()
             + inner_v * (columns as i64 - 1);
         let height = 2 * outer
-            + extents.iter().map(|(a, b)| a + b + 2 * pad).sum::<i64>()
+            + extents.iter().map(|(_, h)| h + 2 * pad).sum::<i64>()
             + inner_h * (rows.len() as i64 - 1);
         let mut bm = Bitmap::new(width as u32, height as u32);
         bm.frame(0, 0, width, height, outer, 0);
 
         let mut y = outer;
         for (i, row) in cells.iter().enumerate() {
-            let (above, below) = extents[i];
+            let (cap_line, height) = extents[i];
             if i > 0 {
                 bm.fill_rect(0, y, width, inner_h, 255);
                 y += inner_h;
@@ -661,22 +696,25 @@ impl<'a> Renderer<'a> {
             let mut x = outer;
             for (j, cell) in row.iter().enumerate() {
                 if j > 0 {
-                    bm.fill_rect(x, y, inner_v, above + below + 2 * pad, 255);
+                    bm.fill_rect(x, y, inner_v, height + 2 * pad, 255);
                     x += inner_v;
                 }
-                if let Some(text) = cell {
-                    let room = col_w[j] - text.bitmap.width as i64;
+                if let Some(cell) = cell {
+                    let room = col_w[j] - i64::from(cell.bitmap.width);
                     let dx = match align {
                         Align::Start => 0,
                         Align::Center => room / 2,
                         Align::End => room,
                     };
-                    let dy = above - text.cap_top as i64;
-                    bm.draw(&text.bitmap, x + pad + dx, y + pad + dy);
+                    let dy = match cell.cap_top {
+                        Some(top) => cap_line - top,
+                        None => (height - i64::from(cell.bitmap.height)) / 2,
+                    };
+                    bm.draw(&cell.bitmap, x + pad + dx, y + pad + dy);
                 }
                 x += col_w[j] + 2 * pad;
             }
-            y += above + below + 2 * pad;
+            y += height + 2 * pad;
         }
         Ok(bm)
     }
@@ -780,8 +818,15 @@ mod tests {
     /// * `w` - Available width in dots.
     /// * `h` - Available height in dots.
     fn draw(item: &str, w: u32, h: u32) -> Bitmap {
-        let cfg: Config =
-            toml::from_str(&format!("label = 'niimbot-d110-30x12'\nitems = [{item}]")).unwrap();
+        draw_with_grid_rotation(item, w, h, 0)
+    }
+
+    /// Draws one item with the given default grid rotation in degrees.
+    fn draw_with_grid_rotation(item: &str, w: u32, h: u32, rotate: u16) -> Bitmap {
+        let cfg: Config = toml::from_str(&format!(
+            "label = 'niimbot-d110-30x12'\nitems = [{item}]\n[grid]\nrotate = {rotate}"
+        ))
+        .unwrap();
         cfg.items[0].validate("items[0]", false).unwrap();
         let label = cfg.label.as_ref().unwrap().resolve().unwrap();
         let font = Font::load("pixel", Path::new("")).unwrap();
@@ -875,6 +920,26 @@ mod tests {
     }
 
     #[test]
+    fn turned_table_cell_sets_the_row_height_and_keeps_other_text_upright() {
+        let table = draw(
+            "{ table = [[{ text = 'ABC', rotate = 90 }, 'B']], padding_mm = 0, lines = 'none' }",
+            120,
+            70,
+        );
+        let turned = draw("{ text = 'ABC', rotate = 90 }", 120, 70);
+        let upright = draw("{ text = 'B' }", 120, 70);
+        let mut expected = Bitmap::new(turned.width + upright.width, turned.height);
+        expected.draw(&turned, 0, 0);
+        // Center the upright cell's 14-dot capital height and 4-dot descender room.
+        expected.draw(
+            &upright,
+            turned.width as i64,
+            (turned.height as i64 - 18) / 2,
+        );
+        assert_eq!(table, expected);
+    }
+
+    #[test]
     fn turned_blocks_swap_their_sides() {
         let plain = draw("{ text = 'AB' }", 100, 50);
         for rotate in [90, 270] {
@@ -884,6 +949,19 @@ mod tests {
         let bm = draw("{ text = 'AB', rotate = 180 }", 100, 50);
         assert_eq!(bm, plain.turn(2));
         assert_eq!(draw("{ text = 'AB', rotate = 90 }", 100, 50), plain.turn(1));
+    }
+
+    #[test]
+    fn grid_rotation_turns_the_item_with_its_children_and_allows_an_override() {
+        let item = "{ border = true, row = [{ text = 'AB', rotate = 180 }, { text = 'C' }] }";
+        let turned = draw_with_grid_rotation(item, 120, 70, 90);
+        assert_eq!(turned, draw(item, 70, 120).turn(1));
+
+        let upright = item.replacen("{", "{ rotate = 0,", 1);
+        assert_eq!(
+            draw_with_grid_rotation(&upright, 120, 70, 90),
+            draw(item, 120, 70)
+        );
     }
 
     #[test]

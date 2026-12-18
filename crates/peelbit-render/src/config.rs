@@ -336,7 +336,7 @@ pub struct Spec {
     /// Text, one line per `\n`. Alone, or as a caption of an icon, image or code.
     pub text: Option<String>,
     /// Rows of text cells.
-    pub table: Option<Vec<Vec<String>>>,
+    pub table: Option<Vec<Vec<TableCell>>>,
     /// Blocks side by side.
     #[schemars(length(min = 1))]
     pub row: Option<Vec<Block>>,
@@ -391,13 +391,53 @@ pub enum Kind<'a> {
     /// Text alone.
     Text(&'a str),
     /// A table of text cells.
-    Table(&'a [Vec<String>]),
+    Table(&'a [Vec<TableCell>]),
     /// Blocks side by side.
     Row(&'a [Block]),
     /// Blocks stacked.
     Column(&'a [Block]),
     /// A straight line.
     Line,
+}
+
+/// A table cell written as a string or as text with rotation options.
+#[derive(Clone, Debug, Deserialize, PartialEq, JsonSchema)]
+#[serde(untagged)]
+pub enum TableCell {
+    /// Upright text.
+    Text(String),
+    /// Text with an optional clockwise turn.
+    Spec(TableCellSpec),
+}
+
+/// The fields of a table cell written as an inline table.
+#[derive(Clone, Debug, Deserialize, PartialEq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TableCellSpec {
+    /// Text, with one line per `\n`.
+    pub text: String,
+    /// Clockwise turn in degrees: 0, 90, 180 or 270.
+    #[serde(default)]
+    #[schemars(range(max = 270), extend("multipleOf" = 90))]
+    pub rotate: u16,
+}
+
+impl TableCell {
+    /// The cell's text in either config form.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Text(text) => text,
+            Self::Spec(cell) => &cell.text,
+        }
+    }
+
+    /// The cell's clockwise rotation in quarter turns.
+    pub(crate) fn quarters(&self) -> u32 {
+        match self {
+            Self::Text(_) => 0,
+            Self::Spec(cell) => u32::from(cell.rotate / 90),
+        }
+    }
 }
 
 /// The graphic part of a block.
@@ -579,9 +619,7 @@ impl Block {
         if spec.grow && !in_stack {
             bail!("{path}: grow only works inside a row or column");
         }
-        if spec.rotate.is_some_and(|r| r % 90 != 0 || r >= 360) {
-            bail!("{path}: rotate must be 0, 90, 180 or 270");
-        }
+        validate_rotation(spec.rotate.unwrap_or_default(), path)?;
         let sizes = [
             ("size_mm", spec.size_mm),
             ("text_size_mm", spec.text_size_mm),
@@ -596,8 +634,17 @@ impl Block {
             }
         }
         match kind {
-            Kind::Table(rows) if rows.iter().all(Vec::is_empty) => {
-                bail!("{path}: the table has no cells")
+            Kind::Table(rows) => {
+                if rows.iter().all(Vec::is_empty) {
+                    bail!("{path}: the table has no cells");
+                }
+                for (r, row) in rows.iter().enumerate() {
+                    for (c, cell) in row.iter().enumerate() {
+                        if let TableCell::Spec(cell) = cell {
+                            validate_rotation(cell.rotate, &format!("{path}.table[{r}][{c}]"))?;
+                        }
+                    }
+                }
             }
             Kind::Row(blocks) | Kind::Column(blocks) if blocks.is_empty() => {
                 bail!("{path}: no blocks inside")
@@ -609,6 +656,14 @@ impl Block {
         }
         Ok(())
     }
+}
+
+/// Checks a configured angle, preserving its location in error messages.
+fn validate_rotation(degrees: u16, path: &str) -> Result<()> {
+    if !matches!(degrees, 0 | 90 | 180 | 270) {
+        bail!("{path}: rotate must be 0, 90, 180 or 270");
+    }
+    Ok(())
 }
 
 /// Barcode types.
@@ -763,6 +818,9 @@ pub struct GridOptions {
     pub guides: Guides,
     /// Reverse video: a black block per cell with the content cut out.
     pub invert: bool,
+    /// Default clockwise turn for each item, in degrees: 0, 90, 180 or 270.
+    #[schemars(range(max = 270), extend("multipleOf" = 90))]
+    pub rotate: u16,
 }
 
 impl Default for GridOptions {
@@ -773,6 +831,7 @@ impl Default for GridOptions {
             gap_mm: 0.5,
             guides: Guides::Ticks,
             invert: false,
+            rotate: 0,
         }
     }
 }
@@ -938,6 +997,7 @@ pub fn load(path: &Path, data: Option<&Path>) -> Result<Config> {
     if cfg.items.is_empty() {
         bail!("{}: no items listed", path.display());
     }
+    validate_rotation(cfg.grid.rotate, "grid").with_context(|| format!("in {}", path.display()))?;
     for (i, item) in cfg.items.iter().enumerate() {
         item.validate(&format!("items[{i}]"), false)
             .with_context(|| format!("in {}", path.display()))?;
@@ -1118,17 +1178,18 @@ mod tests {
     #[test]
     fn lua_matches_toml() {
         let toml_cfg: Config = toml::from_str(
-            "label = 'niimbot-d110-30x12'\nitems = ['a', { text = 'B' }]\n[grid]\ncolumns = 2\n",
+            "label = 'niimbot-d110-30x12'\nitems = ['a', { text = 'B' }, { table = [['A', { text = 'B', rotate = 90 }]] }]\n[grid]\ncolumns = 2\nrotate = 270\n",
         )
         .unwrap();
         let lua_cfg = from_lua(
-            "return { label = 'niimbot-d110-30x12', items = { 'a', { text = 'B' } }, grid = { columns = 2 } }",
+            "return { label = 'niimbot-d110-30x12', items = { 'a', { text = 'B' }, { table = {{ 'A', { text = 'B', rotate = 90 } }} } }, grid = { columns = 2, rotate = 270 } }",
             Path::new("test.lua"),
             None,
         )
         .unwrap();
         assert_eq!(lua_cfg.items, toml_cfg.items);
         assert_eq!(lua_cfg.grid.columns, 2);
+        assert_eq!(lua_cfg.grid.rotate, toml_cfg.grid.rotate);
         assert_eq!(
             lua_cfg.label.unwrap().resolve().unwrap(),
             toml_cfg.label.unwrap().resolve().unwrap()
@@ -1161,6 +1222,10 @@ mod tests {
         assert!(err("{ row = [] }").contains("no blocks inside"));
         assert!(check("{ text = 'x', rotate = 270 }").is_ok());
         assert!(err("{ text = 'x', rotate = 45 }").contains("rotate must be 0, 90, 180 or 270"));
+        assert!(
+            err("{ table = [['A', { text = 'B', rotate = 45 }]] }")
+                .contains("items[0].table[0][1]: rotate must be 0, 90, 180 or 270")
+        );
         assert!(err("{ line = true, rotate = 90 }").contains("rotate does not apply to a line"));
     }
 
