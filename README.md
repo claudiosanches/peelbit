@@ -20,6 +20,10 @@ A Wi-Fi QR code beside a table, and an asset tag with a reverse-video header ove
 
 ## Install
 
+Download a prebuilt archive for your platform and its `SHA256SUMS.txt` from [GitHub Releases](https://github.com/claudiosanches/peelbit/releases). See [Getting started](docs/getting-started.md#prebuilt-binaries) to choose, verify and install an archive.
+
+### Build from source
+
 Needs Rust 1.89 or newer.
 
 ```

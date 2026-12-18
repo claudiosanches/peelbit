@@ -4,7 +4,29 @@ This walks through a first config, from an empty folder to a label ready to prin
 
 ## Install
 
-peelbit needs Rust 1.89 or newer and `make`:
+### Prebuilt binaries
+
+Download the archive for your system and `SHA256SUMS.txt` from the same release on [GitHub Releases](https://github.com/claudiosanches/peelbit/releases). The archive name ends with the platform suffix below.
+
+| System | Archive suffix |
+| --- | --- |
+| Linux x86-64 | `x86_64-unknown-linux-gnu.tar.gz` |
+| Linux ARM64 (such as a Raspberry Pi running Ubuntu 24.04) | `aarch64-unknown-linux-gnu.tar.gz` |
+| macOS (Apple silicon) | `aarch64-apple-darwin.tar.gz` |
+| macOS (Intel) | `x86_64-apple-darwin.tar.gz` |
+| Windows x86-64 | `x86_64-pc-windows-msvc.zip` |
+
+Before extracting the archive, run the command for your system with `ARCHIVE` replaced by the downloaded filename. Compare the result with the SHA-256 hash for that filename in `SHA256SUMS.txt`.
+
+- Linux: `sha256sum ARCHIVE`
+- macOS: `shasum -a 256 ARCHIVE`
+- Windows (PowerShell): `Get-FileHash ARCHIVE -Algorithm SHA256`
+
+If the hashes match, extract the archive and move `peelbit` (`peelbit.exe` on Windows) to a directory on your `PATH`. The archive also includes the man page, shell completions and `THIRD-PARTY-LICENSES.txt`.
+
+### Build from source
+
+Building from source needs Rust 1.89 or newer and `make`.
 
 ```
 git clone https://github.com/claudiosanches/peelbit.git
@@ -20,7 +42,9 @@ zsh looks for completions in the folders listed in `fpath`. If `~/.local/share/z
 fpath=(~/.local/share/zsh/site-functions $fpath)
 ```
 
-`peelbit --completions SHELL` prints the script for bash, zsh, fish, elvish or PowerShell, and `peelbit --man` prints the man page, for other setups. Check that it runs:
+`peelbit --completions SHELL` prints the script for bash, zsh, fish, elvish or PowerShell, and `peelbit --man` prints the man page, for other setups.
+
+### Check the installation
 
 ```
 peelbit --list
