@@ -31,10 +31,11 @@ fn peelbit(args: &[&str]) -> serde_json::Value {
 ///
 /// # Arguments
 ///
+/// * `text` - Markdown text containing fenced code blocks.
 /// * `lang` - The language after the opening fence.
-fn blocks(lang: &str) -> Vec<String> {
+fn blocks(text: &str, lang: &str) -> Vec<String> {
     let open = format!("```{lang}\n");
-    SKILL
+    text.replace("\r\n", "\n")
         .split(open.as_str())
         .skip(1)
         .map(|rest| rest.split("```").next().unwrap().to_string())
@@ -45,10 +46,14 @@ fn blocks(lang: &str) -> Vec<String> {
 fn skill_configs_render_cleanly() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("skill");
     std::fs::create_dir_all(&dir).unwrap();
-    let configs: Vec<(String, String)> = blocks("toml")
+    let configs: Vec<(String, String)> = blocks(SKILL, "toml")
         .into_iter()
         .map(|b| ("toml".to_string(), b))
-        .chain(blocks("lua").into_iter().map(|b| ("lua".to_string(), b)))
+        .chain(
+            blocks(SKILL, "lua")
+                .into_iter()
+                .map(|b| ("lua".to_string(), b)),
+        )
         .collect();
     assert!(configs.len() >= 5);
     for (n, (ext, text)) in configs.iter().enumerate() {
@@ -60,6 +65,14 @@ fn skill_configs_render_cleanly() {
         assert_eq!(res["warnings"], serde_json::json!([]), "{text}");
         let items = res["items"].as_array().unwrap();
         assert!(items.iter().all(|i| i["fits"] == true), "{text}");
+    }
+}
+
+#[test]
+fn blocks_accept_windows_line_endings() {
+    let windows_skill = SKILL.replace("\r\n", "\n").replace('\n', "\r\n");
+    for lang in ["toml", "lua"] {
+        assert_eq!(blocks(SKILL, lang), blocks(&windows_skill, lang));
     }
 }
 
