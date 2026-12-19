@@ -294,7 +294,13 @@ impl SvgIcon {
         Bitmap {
             width: w,
             height: h,
-            data: pixmap.data().chunks_exact(4).map(|px| px[3]).collect(),
+            data: pixmap
+                .data()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|px| px[3])
+                .collect(),
         }
     }
 }

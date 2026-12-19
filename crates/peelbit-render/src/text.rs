@@ -243,7 +243,13 @@ impl Font {
         let bm = Bitmap {
             width: w,
             height: h,
-            data: pixmap.data().chunks_exact(4).map(|px| px[3]).collect(),
+            data: pixmap
+                .data()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|px| px[3])
+                .collect(),
         };
         let cap_top = (size * 1.2 - size * cap_ratio).round() as i32;
         trim(&bm, cap_top).ok_or_else(|| anyhow!("{text:?} has nothing to print"))
