@@ -4,6 +4,10 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- The Linux x86-64 archive runs on glibc 2.39 and newer again, such as Ubuntu 24.04 and Debian 13. The 0.1.3 one needed glibc 2.43.
+
 ## [0.1.3] - 2026-12-22
 
 ### Fixed
