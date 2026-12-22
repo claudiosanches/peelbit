@@ -42,7 +42,7 @@ Lengths are in millimeters and end in `_mm`. At 203 dpi, 1 mm is 8 dots. Every s
 | `niimbot-b1-40x30-transparent` | 40 x 30 mm, clear labels, B1 | `paper = "transparent"` |
 | `niimbot-b1-50x30` | 50 x 30 mm, 400 x 240 dots, B1 | 1 mm margin |
 
-All are 203 dpi. The D110 presets have a 12 mm print head: on a 14 or 15 mm label it prints the middle 12 mm, so the margin along each long edge stays blank. The B1 presets have a 48 mm head: the 50 mm label keeps a 1 mm margin, and the 40 mm label prints centered. Use `guides = "lines"` there for cut marks, since `ticks` sit in that margin and get left out. `peelbit --list --json` gives the presets and the built-in pixel icon names.
+All are 203 dpi. The D110 presets have a 12 mm print head: on a 14 or 15 mm label it prints the middle 12 mm, so the margin along each long edge stays blank. The B1 presets have a 48 mm head across the label's width: the 50 mm label keeps a 1 mm margin, and the 40 mm label prints centered. On 14, 15 and 50 mm labels, use `guides = "lines"` for cut marks, since `ticks` sit in the margin the head cannot reach and get left out. `peelbit --list --json` gives the presets and the built-in pixel icon names.
 
 ## Config
 
@@ -69,7 +69,7 @@ Unknown keys and fields that do not apply are errors. TOML inline tables must fi
 
 ### label table
 
-`preset` to start from, then any of `width_mm`, `height_mm`, `dpi`, `margin_mm` (blank border, default 0), `print_width_mm` (head width) and `paper`: `gaps` (default), `transparent`, `black`, `black-mark-gap`, `continuous` or `heat-shrink-tube`. The D110 takes `gaps` and `transparent`. For a portrait label, swap the sides: `label = { preset = "niimbot-d110-30x14", width_mm = 14, height_mm = 30 }`.
+`preset` to start from, then any of `width_mm`, `height_mm`, `dpi`, `margin_mm` (blank border, default 0), `print_width_mm` (head width), `feed` (`left`: the head spans the short side, as on the D110; `top`: it spans the width, as on the B1; set by the presets) and `paper`: `gaps` (default), `transparent`, `black`, `black-mark-gap`, `continuous` or `heat-shrink-tube`. The D110 takes `gaps` and `transparent`. For a portrait label, swap the preset's sides: `label = { preset = "niimbot-d110-30x14", width_mm = 14, height_mm = 30 }`. `--print` turns it to fit the roll, on the D110 and the B1.
 
 ### Blocks
 

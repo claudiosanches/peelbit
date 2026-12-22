@@ -52,12 +52,24 @@ impl Paper {
 }
 
 /// How a printer's head meets the label.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case")]
 pub enum Feed {
     /// The head spans the label's short side: wide labels turn a quarter clockwise.
     Left,
-    /// The head spans the label's width: labels print as drawn, top first.
+    /// The head spans the roll's width: labels print as drawn, top first.
     Top,
+}
+
+impl Feed {
+    /// The name used in configs, as in `feed = "top"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Feed::Left => "left",
+            Feed::Top => "top",
+        }
+    }
 }
 
 /// What a printer reports about itself.
@@ -186,23 +198,21 @@ pub trait PrinterDriver {
 
 /// Turns a label so its rows run across the print head, and centers it there.
 ///
-/// On a `Left` printer a label wider than it is tall is turned a quarter
-/// clockwise, so its left edge prints first and its short side runs across the
-/// head. A `Top` printer prints labels as drawn. A label wider than the head, such
-/// as a 14 mm label on a 12 mm head, prints its middle, and its edges must be
-/// blank. Pages are a whole number of bytes wide.
+/// A turned label goes a quarter clockwise, so its left edge prints first and
+/// its height runs across the head. Otherwise it prints as drawn, top first. A
+/// label wider than the head, such as a 14 mm label on a 12 mm head, prints its
+/// middle, and its edges must be blank. Pages are a whole number of bytes wide.
 ///
 /// # Arguments
 ///
 /// * `label` - The label as laid out.
 /// * `head` - Print head width in dots.
-/// * `feed` - How the head meets the label.
+/// * `turn` - Whether the label's height, not its width, runs across the head.
 ///
 /// # Errors
 ///
 /// If the label has ink where the head cannot print.
-pub fn to_head(label: &Bitmap, head: u32, feed: Feed) -> Result<Bitmap> {
-    let turn = feed == Feed::Left && label.width > label.height;
+pub fn to_head(label: &Bitmap, head: u32, turn: bool) -> Result<Bitmap> {
     let (across, rows) = match turn {
         true => (label.height, label.width),
         false => (label.width, label.height),
@@ -246,34 +256,34 @@ mod tests {
     fn wide_labels_turn_clockwise() {
         let mut label = Bitmap::new(10, 2);
         label.fill_rect(0, 0, 1, 1, 255);
-        let page = to_head(&label, 4, Feed::Left).unwrap();
+        let page = to_head(&label, 4, true).unwrap();
         assert_eq!((page.width, page.height), (8, 10));
         assert_eq!(page.get(3, 0), 0);
         assert_eq!(page.get(4, 0), 255);
         let mut full = Bitmap::new(16, 16);
         full.fill_rect(0, 0, 16, 16, 255);
-        assert!(to_head(&full, 4, Feed::Left).is_err());
+        assert!(to_head(&full, 4, true).is_err());
     }
 
     #[test]
     fn labels_wider_than_the_head_print_their_middle() {
         let mut label = Bitmap::new(10, 6);
         label.fill_rect(0, 1, 1, 1, 255);
-        let page = to_head(&label, 4, Feed::Left).unwrap();
+        let page = to_head(&label, 4, true).unwrap();
         assert_eq!((page.width, page.height), (8, 10));
         assert_eq!(page.get(5, 0), 255);
         assert_eq!(page.data.iter().filter(|&&v| v >= 128).count(), 1);
         label.fill_rect(0, 0, 1, 1, 255);
-        assert!(to_head(&label, 4, Feed::Left).is_err());
+        assert!(to_head(&label, 4, true).is_err());
     }
 
     #[test]
     fn top_fed_labels_print_as_drawn() {
         let mut label = Bitmap::new(6, 2);
         label.fill_rect(0, 0, 1, 1, 255);
-        let page = to_head(&label, 6, Feed::Top).unwrap();
+        let page = to_head(&label, 6, false).unwrap();
         assert_eq!((page.width, page.height), (8, 2));
         assert_eq!(page.get(1, 0), 255);
-        assert!(to_head(&label, 4, Feed::Top).is_err());
+        assert!(to_head(&label, 4, false).is_err());
     }
 }

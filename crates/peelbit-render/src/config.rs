@@ -61,7 +61,7 @@ pub enum LabelSpec {
     Table(LabelTable),
 }
 
-pub use peelbit_protocol::Paper;
+pub use peelbit_protocol::{Feed, Paper};
 
 /// Label fields as written in a config or preset. Unset fields come from the preset.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -88,6 +88,31 @@ pub struct LabelTable {
     /// Kind of label roll.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paper: Option<Paper>,
+    /// How the printer's head meets the label: `left` across its short side, as
+    /// on the D110, or `top` across its width, as on the B1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feed: Option<Feed>,
+    /// Whether a resolved preset swaps its parent's sides. Not read from configs.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub turned: bool,
+}
+
+impl LabelTable {
+    /// Whether this table's width and height are its parent's, swapped.
+    ///
+    /// # Arguments
+    ///
+    /// * `parent` - The resolved preset this table starts from.
+    /// * `width_mm` - This table's resolved width.
+    /// * `height_mm` - This table's resolved height.
+    fn turned_from(parent: &LabelTable, width_mm: f64, height_mm: f64) -> bool {
+        let swapped = match (parent.width_mm, parent.height_mm) {
+            (Some(w), Some(h)) => w != h && (width_mm, height_mm) == (h, w),
+            _ => false,
+        };
+        parent.turned != swapped
+    }
 }
 
 /// A label with every field resolved.
@@ -105,9 +130,42 @@ pub struct Label {
     pub margin_mm: f64,
     /// Kind of label roll.
     pub paper: Paper,
+    /// How the printer's head meets the label, if the preset says.
+    pub feed: Option<Feed>,
+    /// Whether the width and height are the preset's, swapped, as for a portrait label.
+    pub turned: bool,
 }
 
 impl Label {
+    /// Whether the print head runs across the label's height rather than its
+    /// width, so the label turns a quarter to print.
+    ///
+    /// A `left` printer spans the short side. A `top` printer spans the roll's
+    /// width, which is the label's height when the preset's sides are swapped.
+    ///
+    /// # Arguments
+    ///
+    /// * `feed` - The printer's feed, for a label whose preset does not set one.
+    ///   Without either, the head is taken to span the short side.
+    pub fn head_across_height(&self, feed: Option<Feed>) -> bool {
+        match self.feed.or(feed) {
+            Some(Feed::Top) => self.turned,
+            Some(Feed::Left) | None => self.width_mm > self.height_mm,
+        }
+    }
+
+    /// Returns the label's side that runs across the print head, in millimeters.
+    ///
+    /// # Arguments
+    ///
+    /// * `feed` - The printer's feed, for a label whose preset does not set one.
+    pub fn across_mm(&self, feed: Option<Feed>) -> f64 {
+        match self.head_across_height(feed) {
+            true => self.height_mm,
+            false => self.width_mm,
+        }
+    }
+
     /// Converts millimeters to whole printer dots.
     ///
     /// # Arguments
@@ -166,13 +224,18 @@ impl LabelSpec {
             own.or(preset)
                 .ok_or_else(|| anyhow!("label needs {field}, or a preset that sets it"))
         };
+        let width_mm = pick(table.width_mm, base.width_mm, "width_mm")?;
+        let height_mm = pick(table.height_mm, base.height_mm, "height_mm")?;
+        let turned = LabelTable::turned_from(&base, width_mm, height_mm);
         Ok(Label {
             dpi: pick(table.dpi, base.dpi, "dpi")?,
             print_width_mm: table.print_width_mm.or(base.print_width_mm),
-            width_mm: pick(table.width_mm, base.width_mm, "width_mm")?,
-            height_mm: pick(table.height_mm, base.height_mm, "height_mm")?,
+            width_mm,
+            height_mm,
             margin_mm: table.margin_mm.or(base.margin_mm).unwrap_or(0.0),
             paper: table.paper.or(base.paper).unwrap_or_default(),
+            feed: table.feed.or(base.feed),
+            turned,
         })
     }
 }
@@ -245,14 +308,23 @@ fn resolve_preset(
         None => LabelTable::default(),
     };
     stack.pop();
+    let (width_mm, height_mm) = (
+        table.width_mm.or(base.width_mm),
+        table.height_mm.or(base.height_mm),
+    );
     let merged = LabelTable {
         preset: None,
         dpi: table.dpi.or(base.dpi),
         print_width_mm: table.print_width_mm.or(base.print_width_mm),
-        width_mm: table.width_mm.or(base.width_mm),
-        height_mm: table.height_mm.or(base.height_mm),
+        width_mm,
+        height_mm,
         margin_mm: table.margin_mm.or(base.margin_mm),
         paper: table.paper.or(base.paper),
+        feed: table.feed.or(base.feed),
+        turned: match (width_mm, height_mm) {
+            (Some(w), Some(h)) => LabelTable::turned_from(&base, w, h),
+            _ => false,
+        },
     };
     for (field, value) in [
         ("dpi", merged.dpi),
@@ -1148,6 +1220,60 @@ mod tests {
             (30.0, 12.0, 203.0)
         );
         assert_eq!((label.dots(30.0), label.dots(12.0)), (240, 96));
+    }
+
+    #[test]
+    fn the_head_spans_the_short_side_or_the_roll_width() {
+        let resolve = |toml: &str| {
+            let cfg: Config = toml::from_str(&format!("items = ['a']\n{toml}")).unwrap();
+            cfg.label.unwrap().resolve().unwrap()
+        };
+        let d110 = resolve("label = 'niimbot-d110-40x12'");
+        assert_eq!((d110.feed, d110.turned), (Some(Feed::Left), false));
+        assert!(d110.head_across_height(None));
+        let d110 =
+            resolve("label = { preset = 'niimbot-d110-40x12', width_mm = 12, height_mm = 40 }");
+        assert!(d110.turned && !d110.head_across_height(None));
+        let b1 = resolve("label = 'niimbot-b1-50x30'");
+        assert_eq!((b1.feed, b1.turned), (Some(Feed::Top), false));
+        assert_eq!(
+            (b1.head_across_height(None), b1.across_mm(None)),
+            (false, 50.0)
+        );
+        let b1 = resolve("label = { preset = 'niimbot-b1-50x30', width_mm = 30, height_mm = 50 }");
+        assert_eq!(
+            (b1.head_across_height(None), b1.across_mm(None)),
+            (true, 50.0)
+        );
+        let longer = resolve("label = { preset = 'niimbot-b1-50x30', height_mm = 80 }");
+        assert_eq!((longer.turned, longer.across_mm(None)), (false, 50.0));
+        let custom = resolve("label = { dpi = 203, width_mm = 50, height_mm = 30 }");
+        assert_eq!((custom.feed, custom.across_mm(None)), (None, 30.0));
+        assert_eq!(custom.across_mm(Some(Feed::Top)), 50.0);
+        let top = resolve("label = { dpi = 203, width_mm = 50, height_mm = 30, feed = 'top' }");
+        assert_eq!(top.across_mm(None), 50.0);
+        let bad: Result<Config, _> =
+            toml::from_str("items = ['a']\nlabel = { preset = 'niimbot-b1-50x30', feed = 'side' }");
+        assert!(bad.is_err());
+    }
+
+    #[test]
+    fn user_presets_keep_track_of_swapped_sides() {
+        let extra: BTreeMap<String, LabelTable> = toml::from_str(
+            "[b1-portrait]\npreset = 'niimbot-b1-50x30'\nwidth_mm = 30\nheight_mm = 50\n\
+             [b1-back]\npreset = 'b1-portrait'\nwidth_mm = 50\nheight_mm = 30\n",
+        )
+        .unwrap();
+        let presets = presets_with(&extra).unwrap();
+        let label = |name: &str| {
+            LabelSpec::Preset(name.into())
+                .resolve_with(&presets)
+                .unwrap()
+        };
+        let portrait = label("b1-portrait");
+        assert_eq!((portrait.feed, portrait.turned), (Some(Feed::Top), true));
+        assert!(portrait.head_across_height(None));
+        assert!(!label("b1-back").turned);
     }
 
     #[test]

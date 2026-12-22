@@ -43,8 +43,9 @@ A preset name, or a table:
 | `width_mm` | number | from preset | Label width |
 | `height_mm` | number | from preset | Label height |
 | `margin_mm` | number | from preset, else `0` | Blank border on every side |
-| `print_width_mm` | number | from preset | Print head width. peelbit warns when the label's short side, inside the margins, is wider than it. `--print` lays labels across it. |
+| `print_width_mm` | number | from preset | Print head width. peelbit warns when the side across the head, inside the margins, is wider than it. `--print` lays labels across it. |
 | `paper` | string | from preset, else `gaps` | Kind of roll: `gaps`, `transparent`, `black`, `black-mark-gap`, `continuous` or `heat-shrink-tube`. `--print` tells the printer, which uses it to find where each label starts. The D110 takes `gaps` and `transparent`. |
+| `feed` | string | from preset | How the printer's head meets the label. `left`: the head spans the label's short side, and wide labels turn a quarter to print, as on the D110. `top`: the head spans the label's width, and labels print as drawn, as on the B1. Without it, the side across the head is the short side until `--print` asks the printer. `--print` refuses a label whose `feed` is not the printer's. |
 
 `peelbit --list` shows the presets. They are defined in [presets.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/presets.toml):
 
@@ -65,11 +66,11 @@ A preset name, or a table:
 | `niimbot-b1-40x30-transparent` | 40 x 30 mm, 320 x 240 dots, `paper = "transparent"` | 203 |
 | `niimbot-b1-50x30` | 50 x 30 mm, 400 x 240 dots, for the B1's 48 mm head | 203 |
 
-For a portrait label, swap the sides, as in `label = { preset = "niimbot-d110-30x14", width_mm = 14, height_mm = 30 }`. The files come out portrait, and `--print` feeds the label top first.
+For a portrait label, swap the preset's sides, as in `label = { preset = "niimbot-d110-30x14", width_mm = 14, height_mm = 30 }` or `label = { preset = "niimbot-b1-50x30", width_mm = 30, height_mm = 50 }`. The files come out portrait, and `--print` turns the label so it fits the roll, on either kind of printer.
 
 A 14 or 15 mm label is wider than the D110's 12 mm head, which prints its middle 12 mm. The 14 mm presets set `margin_mm = 1` and the 15 mm presets `margin_mm = 1.5`, so nothing is drawn along each long edge where the head cannot reach, and cut guides stop there too. The 1 mm margin also clears rounded corners up to about 3 mm radius. With a smaller margin, the label is drawn where the head cannot print: peelbit warns, and `--print` refuses a label with ink there.
 
-The B1's head is 48 mm. The 50 mm B1 presets keep `margin_mm = 1` for the same reason, and 40 mm labels print centered on the head.
+The B1's head is 48 mm and spans the label's width, its long side. The 50 mm B1 preset keeps `margin_mm = 1` along each short edge for the same reason, and cut guides stop there too. 40 mm labels print centered on the head.
 
 ## items
 
@@ -232,7 +233,7 @@ A barcode needs about 10 blank modules on each side, which `quiet` keeps. A Code
 | `columns` | integer | `1` | Cells per row |
 | `rows` | integer | `1` | Cells per column |
 | `gap_mm` | number | `0.5` | Space between cells |
-| `guides` | `none`, `ticks`, `lines` | `ticks` | Cut marks: short ticks in the margin, or dotted lines through the gaps. They stop where the print head does not reach, so on a 14 mm label the ticks along the long edges are left out: use `lines`. |
+| `guides` | `none`, `ticks`, `lines` | `ticks` | Cut marks: short ticks in the margin, or dotted lines through the gaps. They stop where the print head does not reach, so on a 14 mm D110 label the ticks along the long edges are left out, and on a 50 mm B1 label the ticks along the short edges: use `lines`. |
 | `invert` | bool | `false` | Reverse video for every cell |
 | `rotate` | `0`, `90`, `180`, `270` | `0` | Turn each item clockwise in its cell. An item with its own `rotate` uses that value, including `0` to stay upright. |
 

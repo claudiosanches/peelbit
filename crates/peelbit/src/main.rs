@@ -349,8 +349,8 @@ fn render_config(cli: &Cli, user: &user::Loaded, path: &Path, cfg: &Config) -> R
     let layout = Layout::new(&label, &cfg.grid)?;
     let mut warnings = Vec::new();
     if let Some(head) = label.print_width_mm {
-        let short = label.dots(label.width_mm.min(label.height_mm));
-        if short.saturating_sub(2 * label.dots(label.margin_mm)) > label.dots(head) {
+        let across = label.dots(label.across_mm(None));
+        if across.saturating_sub(2 * label.dots(label.margin_mm)) > label.dots(head) {
             warnings.push(format!(
                 "the label is wider than the {head} mm print head inside its margins"
             ));
@@ -555,6 +555,15 @@ fn print_labels(
                     label.paper.name()
                 );
             }
+            if let Some(want) = label.feed
+                && want != model.feed
+            {
+                bail!(
+                    "the label is for a printer with feed {} and the {name} has feed {}: use a preset for the {name}",
+                    want.name(),
+                    model.feed.name()
+                );
+            }
             if (label.dpi - model.dpi as f64).abs() > 1.0 {
                 bail!(
                     "the {name} prints at {} dpi and the label is drawn at {}: set label.dpi",
@@ -566,7 +575,8 @@ fn print_labels(
         }
         None => {
             warnings.push(format!("unknown printer model {id}, printed as on a D110"));
-            (Task::D110, Feed::Left, density.unwrap_or(2))
+            let feed = label.feed.unwrap_or(Feed::Left);
+            (Task::D110, feed, density.unwrap_or(2))
         }
     };
     // Printers without a tag reader, and rolls without a tag, skip this check.
@@ -588,14 +598,11 @@ fn print_labels(
             ));
         }
     }
-    let across = match feed {
-        Feed::Left => label.width_mm.min(label.height_mm),
-        Feed::Top => label.width_mm,
-    };
-    let head = label.dots(label.print_width_mm.unwrap_or(across));
+    let turn = label.head_across_height(Some(feed));
+    let head = label.dots(label.print_width_mm.unwrap_or(label.across_mm(Some(feed))));
     let pages = picked
         .iter()
-        .map(|&i| niimbot::to_head(&labels[i], head, feed))
+        .map(|&i| niimbot::to_head(&labels[i], head, turn))
         .collect::<Result<Vec<_>>>()?;
     let total = pages.len();
     printer
@@ -970,6 +977,7 @@ fn list(user: &user::Loaded, json: bool) -> Result<()> {
                     "margin_mm": p.margin_mm,
                     "print_width_mm": p.print_width_mm,
                     "paper": p.paper.unwrap_or_default(),
+                    "feed": p.feed,
                 });
                 (name.clone(), value)
             })
@@ -980,8 +988,12 @@ fn list(user: &user::Loaded, json: bool) -> Result<()> {
     }
     println!("Label presets:");
     for (name, p) in &presets {
+        let feed = p
+            .feed
+            .map(|f| format!(", feed {}", f.name()))
+            .unwrap_or_default();
         println!(
-            "  {name:<32} {} x {} mm, {} dpi, {}",
+            "  {name:<32} {} x {} mm, {} dpi, {}{feed}",
             p.width_mm.unwrap_or(0.0),
             p.height_mm.unwrap_or(0.0),
             p.dpi.unwrap_or(0.0),

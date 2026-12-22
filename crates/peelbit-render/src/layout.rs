@@ -24,8 +24,8 @@ pub struct Layout {
     pub cell_w: f64,
     /// Cell height, before rounding to dots.
     pub cell_h: f64,
-    /// The part the print head reaches, as a cell. All of the label unless its
-    /// short side is wider than the head, which then prints the middle.
+    /// The part the print head reaches, as a cell. All of the label unless the
+    /// side across the head is wider than it, which then prints the middle.
     pub printable: Cell,
 }
 
@@ -57,11 +57,13 @@ impl Layout {
             bail!("the grid does not fit the label");
         }
         let mut printable = (0, 0, width as i64, height as i64);
+        let across_height = label.head_across_height(None);
+        let across = if across_height { height } else { width };
         if let Some(head) = label.print_width_mm.map(|mm| label.dots(mm))
-            && width.min(height) > head
+            && across > head
         {
-            let skip = ((width.min(height) - head) / 2) as i64;
-            match width > height {
+            let skip = ((across - head) / 2) as i64;
+            match across_height {
                 true => (printable.1, printable.3) = (skip, skip + head as i64),
                 false => (printable.0, printable.2) = (skip, skip + head as i64),
             }
@@ -207,6 +209,32 @@ mod tests {
         let mut bm = Bitmap::new(l.width, l.height);
         l.guides(&mut bm, Guides::Ticks);
         assert!(bm.data.iter().all(|&v| v == 0));
+    }
+
+    #[test]
+    fn guides_stay_under_a_head_that_spans_the_width() {
+        let layout = |spec: &str| {
+            let cfg: crate::config::Config =
+                toml::from_str(&format!("items = ['a']\nlabel = {spec}")).unwrap();
+            let label = cfg.label.unwrap().resolve().unwrap();
+            let grid = GridOptions {
+                rows: 2,
+                columns: 2,
+                ..GridOptions::default()
+            };
+            Layout::new(&label, &grid).unwrap()
+        };
+        let l = layout("'niimbot-b1-50x30'");
+        assert_eq!((l.width, l.printable), (400, (8, 0, 392, 240)));
+        for guides in [Guides::Lines, Guides::Ticks] {
+            let mut bm = Bitmap::new(l.width, l.height);
+            l.guides(&mut bm, guides);
+            let inked = |x: u32| (0..bm.height).any(|y| bm.get(x, y) == 255);
+            assert!((0..8).chain(392..400).all(|x| !inked(x)), "{guides:?}");
+            assert!((8..392).any(inked), "{guides:?}");
+        }
+        let l = layout("{ preset = 'niimbot-b1-50x30', width_mm = 30, height_mm = 50 }");
+        assert_eq!((l.height, l.printable), (400, (0, 8, 240, 392)));
     }
 
     #[test]

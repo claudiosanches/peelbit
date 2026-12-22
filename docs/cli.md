@@ -133,7 +133,7 @@ Paths are absolute. A run is good to print when `ok` is true, every item `fits`,
 ```json
 {
   "presets": {
-    "niimbot-d110-30x12": { "width_mm": 30.0, "height_mm": 12.0, "dpi": 203.0, "margin_mm": 0.5, "print_width_mm": 12.0, "paper": "gaps" }
+    "niimbot-d110-30x12": { "width_mm": 30.0, "height_mm": 12.0, "dpi": 203.0, "margin_mm": 0.5, "print_width_mm": 12.0, "paper": "gaps", "feed": "left" }
   },
   "pixel_icons": ["fast_forward", "fast_rewind", "mic", "mic_off", "..."]
 }

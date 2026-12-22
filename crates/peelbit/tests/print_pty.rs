@@ -456,3 +456,86 @@ items = [{ text = "A" }, { text = "B" }, { text = "C" }]
         "{err}"
     );
 }
+
+#[test]
+fn b1_labels_turn_only_when_drawn_portrait_over_pty() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pty-b1");
+    std::fs::create_dir_all(&dir).unwrap();
+    let b1 = || FakeSpec {
+        model_id: 4096,
+        protocol_v4: false,
+        roll_paper: 1,
+        roll_total: 230,
+        roll_used: 0,
+        jam_page: 0,
+    };
+    // (name, label, page rows and columns sent in 0x13)
+    for (name, label, size) in [
+        ("landscape", "'niimbot-b1-50x30'", (240u16, 384u16)),
+        (
+            "portrait",
+            "{ preset = 'niimbot-b1-50x30', width_mm = 30, height_mm = 50 }",
+            (240, 384),
+        ),
+    ] {
+        let cfg = dir.join(format!("{name}.toml"));
+        std::fs::write(
+            &cfg,
+            format!("label = {label}\nitems = [{{ text = 'B1' }}]\n"),
+        )
+        .unwrap();
+        let out = dir.join(name);
+        let pty = PtyPrinter::start(b1());
+        let (ok, summary) = peelbit_json(&[
+            cfg.to_str().unwrap(),
+            "-o",
+            out.to_str().unwrap(),
+            "--print",
+            "--printer",
+            &pty.slave_path,
+        ]);
+        let packets = pty.finish();
+        assert!(ok, "{name}: {summary}");
+        let page = packets.iter().find(|p| p.cmd == 0x13).unwrap();
+        let rows = u16::from_be_bytes([page.data[0], page.data[1]]);
+        let cols = u16::from_be_bytes([page.data[2], page.data[3]]);
+        assert_eq!((rows, cols), size, "{name}");
+    }
+}
+
+#[test]
+fn labels_for_another_feed_are_refused_over_pty() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pty-feed");
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("b1-on-d110.toml");
+    std::fs::write(
+        &cfg,
+        "label = 'niimbot-b1-50x30'\nitems = [{ text = 'B1' }]\n",
+    )
+    .unwrap();
+    let pty = PtyPrinter::start(FakeSpec {
+        model_id: 2320,
+        protocol_v4: true,
+        roll_paper: 1,
+        roll_total: 100,
+        roll_used: 0,
+        jam_page: 0,
+    });
+    let out = dir.join("out");
+    let (ok, summary) = peelbit_json(&[
+        cfg.to_str().unwrap(),
+        "-o",
+        out.to_str().unwrap(),
+        "--print",
+        "--printer",
+        &pty.slave_path,
+    ]);
+    let packets = pty.finish();
+    assert!(!ok, "{summary}");
+    let error = summary["error"].as_str().unwrap();
+    assert!(
+        error.contains("feed top") && error.contains("D110-M"),
+        "{error}"
+    );
+    assert!(!packets.iter().any(|p| p.cmd == 0x13));
+}

@@ -7,7 +7,7 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 ### Added
 
 - Label PNGs at the printer's exact resolution from TOML or Lua configs, with a preview and each item in its own file.
-- Label presets for Niimbot rolls, for the D110 (12, 14 and 15 mm rolls, white and transparent) and the B1 (40 x 30 and 50 x 30 mm rolls). `--list` shows them.
+- Label presets for Niimbot rolls, for the D110 (12, 14 and 15 mm rolls, white and transparent) and the B1 (40 x 30 and 50 x 30 mm rolls). Each preset sets its printer's `feed`, so margins, cut guides, warnings and portrait labels follow the side the print head spans. `--list` shows them.
 - Items made of icons, text, PNG images, QR codes, Data Matrix codes, barcodes, tables, borders and lines, in rows and columns, with reverse video.
 - Material Symbols and Phosphor icons, downloaded once from npm and checked against pinned SHA-512 checksums. Unknown icon names get suggestions.
 - Built-in pixel icons and a pixel font with accents, and outline fonts from the system or a file.
