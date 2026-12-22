@@ -14,7 +14,7 @@ The PNG has one pixel per printer dot, so at the label's exact size nothing gets
 
 `--print` sends the labels straight to a Niimbot printer, over classic Bluetooth, Bluetooth Low Energy (BLE), or a USB serial port. On Linux, peelbit connects to a Bluetooth address over classic Bluetooth (RFCOMM) or BLE (via BlueZ). On macOS and Windows, the system makes a serial port for a paired printer, and peelbit uses that. It asks the printer for its model and protocol version first, then uses that model's print sequence, density range and resolution, as documented by the [NiimBlue project](https://printers.niim.blue).
 
-Printing has been verified on a D110-M over BLE. Other models and sequences are not verified on hardware yet, so start with `--printer-info`, which uses no label, and print one label with `--labels 1` before a batch.
+Printing has been verified on a D110-M and a B1, both over BLE. Other models are not verified on hardware yet, so start with `--printer-info`, which uses no label, and print one label with `--labels 1` before a batch.
 
 ### Find the printer
 
@@ -154,6 +154,6 @@ The protocol is shared across Niimbot printers, but the print sequence differs b
 | D110M_V4 | D110-M (protocol v4), D11-H, C1, EP1C | narrow, turned |
 | D110M_V4 | B21 Pro, B1 Pro | wide, as drawn |
 
-The `D110M_V4` sequence has been verified on a D110-M over BLE. The other sequences have not been tried on hardware yet. The D11, D11S, B21, B21 L2B and H1S need other sequences, and peelbit stops with an error on them. A model it does not know prints with the D110's sequence, with a warning. Adding a model or a sequence happens in [crates/peelbit-niimbot/src/protocol.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-niimbot/src/protocol.rs).
+The `D110M_V4` sequence has been verified on a D110-M, and the `B1` sequence on a B1 with 50 x 30 mm labels, both over BLE. The `D110` sequence has not been tried on hardware yet. The D11, D11S, B21, B21 L2B and H1S need other sequences, and peelbit stops with an error on them. A model it does not know prints with the D110's sequence, with a warning. Adding a model or a sequence happens in [crates/peelbit-niimbot/src/protocol.rs](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-niimbot/src/protocol.rs).
 
 For another printer's label size and resolution, set them in the config's [label](config.md#label) table.
