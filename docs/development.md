@@ -103,7 +103,7 @@ To release, run `make release` for the version in `Cargo.toml`, or `make release
 git push origin HEAD v0.2.0
 ```
 
-The tag runs [release.yml](https://github.com/claudiosanches/peelbit/blob/main/.github/workflows/release.yml). It stops unless the tag matches the version in `Cargo.toml` and the changelog has entries for it. It builds peelbit for Linux x86_64, macOS on Apple silicon and Windows x86_64, and publishes a GitHub release with the version's changelog entries as its notes. Each archive holds the binary, the man page, completion scripts and the changelog.
+The tag runs [release.yml](https://github.com/claudiosanches/peelbit/blob/main/.github/workflows/release.yml). It stops unless the tag matches the version in `Cargo.toml` and the changelog has entries for it. It builds peelbit for Linux on x86_64 and ARM64, macOS on Apple silicon and Intel, and Windows on x86_64, and publishes a GitHub release with the version's changelog entries as its notes. Each archive holds the binary, the man page, completion scripts and the changelog.
 
 ## Adding things
 
