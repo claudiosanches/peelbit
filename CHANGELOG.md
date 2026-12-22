@@ -4,6 +4,8 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-22
+
 ### Fixed
 
 - Release archives for every platform. The 0.1.0 release stopped before publishing because GitHub never ran its Apple silicon macOS build, so the Apple silicon archive is now built on an Intel Mac runner. 0.1.0 has no archives and is not on crates.io.
@@ -32,5 +34,6 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 - `--skill` and `make install-skill` for a self-contained AI assistant skill.
 - Release archives for Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/claudiosanches/peelbit/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/claudiosanches/peelbit/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/claudiosanches/peelbit/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/claudiosanches/peelbit/releases/tag/v0.1.0

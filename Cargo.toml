@@ -14,7 +14,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -45,9 +45,9 @@ ureq = "3.6.0"
 windows-sys = { version = "0.101.0", features = ["Win32_Devices_Communication", "Win32_Foundation"] }
 zbus = { version = "6.7.0", default-features = false, features = ["default-rt", "proxy"] }
 
-peelbit-protocol = { path = "crates/peelbit-protocol", version = "0.1.0" }
-peelbit-render = { path = "crates/peelbit-render", version = "0.1.0" }
-peelbit-niimbot = { path = "crates/peelbit-niimbot", version = "0.1.0" }
+peelbit-protocol = { path = "crates/peelbit-protocol", version = "0.1.1" }
+peelbit-render = { path = "crates/peelbit-render", version = "0.1.1" }
+peelbit-niimbot = { path = "crates/peelbit-niimbot", version = "0.1.1" }
 
 [workspace.lints.clippy]
 missing_docs_in_private_items = "warn"
