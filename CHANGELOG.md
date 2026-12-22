@@ -4,6 +4,10 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- Release archives for every platform. The 0.1.1 release stopped before publishing because its Windows build failed, so 0.1.0 and 0.1.1 have no archives and are not on crates.io.
+
 ## [0.1.1] - 2026-12-22
 
 ### Fixed
