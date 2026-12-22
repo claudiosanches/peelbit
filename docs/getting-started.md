@@ -24,6 +24,16 @@ Before extracting the archive, run the command for your system with `ARCHIVE` re
 
 If the hashes match, extract the archive and move `peelbit` (`peelbit.exe` on Windows) to a directory on your `PATH`. The archive also includes the man page, shell completions and `THIRD-PARTY-LICENSES.txt`.
 
+### With cargo
+
+With Rust 1.89 or newer, install the latest release from [crates.io](https://crates.io/crates/peelbit):
+
+```
+cargo install --locked peelbit
+```
+
+This puts only the binary in `~/.cargo/bin`. Run the same command to update it, and `cargo uninstall peelbit` to remove it. For the man page and shell completions, see the end of [Build from source](#build-from-source).
+
 ### Build from source
 
 Building from source needs Rust 1.89 or newer and `make`.
