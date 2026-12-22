@@ -4,6 +4,10 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- Links and pictures in the README on crates.io, which pointed inside the crate's folder and were broken.
+
 ## [0.1.2] - 2026-12-22
 
 ### Fixed

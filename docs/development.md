@@ -69,6 +69,7 @@ The built-in presets, pixel icons and pixel font are in [crates/peelbit-render/a
 - A config field that does not apply to a block is an error, never ignored. New fields need a rule in `Block::validate`.
 - Commits follow Conventional Commits: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`.
 - Pages in `docs/` link to each other by relative path, and to anything outside `docs/` by its GitHub URL, so the links also work when the pages are built as a website.
+- `README.md` links only by full URL, with pictures from `raw.githubusercontent.com`, because crates.io shows it as the `peelbit` crate's page and resolves relative links inside `crates/peelbit/`.
 
 ## Checking a change
 

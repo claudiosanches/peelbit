@@ -1,7 +1,7 @@
 # peelbit
 
 [![CI](https://github.com/claudiosanches/peelbit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/claudiosanches/peelbit/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/claudiosanches/peelbit/blob/main/LICENSE)
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](https://www.rust-lang.org/)
 
 Print-ready label PNGs for thermal label printers. peelbit lays out icons, text, QR codes, Data Matrix codes, barcodes, tables and images on a label, and writes it at the printer's exact resolution, one pixel per printer dot, so nothing gets rescaled or dithered on the way to the printer. It can also send the labels straight to a Niimbot printer, such as the D110 or B1, over Bluetooth or a serial port.
@@ -10,21 +10,21 @@ Labels are described in TOML or Lua, so they can be written by hand, generated b
 
 It started as media key stickers for an 8BitDo C64 keyboard, printed on a Niimbot D110.
 
-![Media key stickers on a 30 x 12 mm label](demo/keyboard.png)
+![Media key stickers on a 30 x 12 mm label](https://raw.githubusercontent.com/claudiosanches/peelbit/main/demo/keyboard.png)
 
 The keyboard example, enlarged: mic mute, previous, play/pause, next, mute, volume down and volume up for F6 to F12, twice per label.
 
-![Cable tags on a 40 x 12 mm label](demo/cables.png)
+![Cable tags on a 40 x 12 mm label](https://raw.githubusercontent.com/claudiosanches/peelbit/main/demo/cables.png)
 
 Cable tags: text in the built-in pixel font, and an icon with a caption.
 
-![A Wi-Fi QR code and an asset tag with a barcode](demo/codes.png)
+![A Wi-Fi QR code and an asset tag with a barcode](https://raw.githubusercontent.com/claudiosanches/peelbit/main/demo/codes.png)
 
-A Wi-Fi QR code beside a table, and an asset tag with a reverse-video header over a Code 128 barcode. More in the [examples](docs/examples.md).
+A Wi-Fi QR code beside a table, and an asset tag with a reverse-video header over a Code 128 barcode. More in the [examples](https://github.com/claudiosanches/peelbit/blob/main/docs/examples.md).
 
 ## Install
 
-When available, download a prebuilt archive for your platform and its `SHA256SUMS.txt` from [GitHub Releases](https://github.com/claudiosanches/peelbit/releases). See [Getting started](docs/getting-started.md#prebuilt-binaries) to choose, verify and install an archive. You can also build from source.
+When available, download a prebuilt archive for your platform and its `SHA256SUMS.txt` from [GitHub Releases](https://github.com/claudiosanches/peelbit/releases). See [Getting started](https://github.com/claudiosanches/peelbit/blob/main/docs/getting-started.md#prebuilt-binaries) to choose, verify and install an archive. You can also build from source.
 
 ### Build from source
 
@@ -67,18 +67,18 @@ Print `out/label-1.png` from the printer's app at the label's exact size, or use
 
 | Page | |
 | --- | --- |
-| [Getting started](docs/getting-started.md) | From an empty folder to a printed label |
-| [Config reference](docs/config.md) | Every field, the layout rules, QR code and barcode sizes, fonts and icons |
-| [Examples](docs/examples.md) | Ready configs with pictures |
-| [Command line](docs/cli.md) | Options, output files, JSON output, errors and warnings |
-| [Printing](docs/printing.md) | From the printer's app, or straight from the terminal |
-| [Pixel icons and fonts](docs/pixel-art.md) | Drawing your own icons, glyphs and accents |
-| [AI assistants](docs/ai.md) | Letting an assistant write, check and print labels |
-| [Development](docs/development.md) | How the code is laid out, checking changes, releases, the printer protocol |
-| [Changelog](CHANGELOG.md) | What changed in each version |
+| [Getting started](https://github.com/claudiosanches/peelbit/blob/main/docs/getting-started.md) | From an empty folder to a printed label |
+| [Config reference](https://github.com/claudiosanches/peelbit/blob/main/docs/config.md) | Every field, the layout rules, QR code and barcode sizes, fonts and icons |
+| [Examples](https://github.com/claudiosanches/peelbit/blob/main/docs/examples.md) | Ready configs with pictures |
+| [Command line](https://github.com/claudiosanches/peelbit/blob/main/docs/cli.md) | Options, output files, JSON output, errors and warnings |
+| [Printing](https://github.com/claudiosanches/peelbit/blob/main/docs/printing.md) | From the printer's app, or straight from the terminal |
+| [Pixel icons and fonts](https://github.com/claudiosanches/peelbit/blob/main/docs/pixel-art.md) | Drawing your own icons, glyphs and accents |
+| [AI assistants](https://github.com/claudiosanches/peelbit/blob/main/docs/ai.md) | Letting an assistant write, check and print labels |
+| [Development](https://github.com/claudiosanches/peelbit/blob/main/docs/development.md) | How the code is laid out, checking changes, releases, the printer protocol |
+| [Changelog](https://github.com/claudiosanches/peelbit/blob/main/CHANGELOG.md) | What changed in each version |
 
 ## Licenses
 
-The code, the pixel icons and the pixel font are MIT licensed, see [LICENSE](LICENSE).
+The code, the pixel icons and the pixel font are MIT licensed, see [LICENSE](https://github.com/claudiosanches/peelbit/blob/main/LICENSE).
 
 Material Symbols (Apache 2.0) and Phosphor Icons (MIT) are downloaded from the npm registry when used, checked against pinned checksums, and are not part of this repository.
