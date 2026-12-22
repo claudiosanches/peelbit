@@ -40,4 +40,6 @@ cargo update --workspace --offline --quiet
 git add CHANGELOG.md Cargo.toml Cargo.lock
 git commit --quiet -m "chore: Release $version"
 git tag -a "v$version" -m "peelbit $version"
-echo "Tagged v$version. Push with: git push origin HEAD v$version"
+echo "Tagged v$version. Next:"
+echo "  git push origin HEAD v$version   # GitHub builds the archives and the release"
+echo "  make publish-check && make publish   # crates.io, by hand"

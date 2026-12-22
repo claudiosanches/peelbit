@@ -2,7 +2,7 @@
 
 .PHONY: help all build build-release check fmt fmt-check clippy lint test audit deny ci \
         run list examples demo install uninstall install-skill install-cargo uninstall-cargo \
-        version release clean
+        version release publish-check publish clean
 
 CARGO   ?= cargo
 PREFIX  ?= $(HOME)/.local
@@ -129,6 +129,14 @@ version: ## Print the package version
 
 release: ## Release VERSION (default: Cargo.toml's): date the changelog, set the version, commit and tag
 	scripts/release.sh $(VERSION)
+
+publish-check: ## Check that every crate packages and builds for crates.io, without uploading
+	$(CARGO) publish --workspace --dry-run
+
+publish: ## Publish every crate to crates.io from the release tag (after make release and cargo login)
+	@[ "$$(git describe --exact-match --tags HEAD 2>/dev/null)" = "v$(VERSION)" ] || \
+		{ echo "publish: HEAD is not tagged v$(VERSION), run make release first" >&2; exit 1; }
+	$(CARGO) publish --workspace
 
 clean: ## Remove build artifacts and rendered labels
 	$(CARGO) clean

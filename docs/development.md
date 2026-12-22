@@ -22,6 +22,7 @@ peelbit is a single Rust binary. It needs Rust 1.89 or newer. Lua 5.4 is compile
 | `make install-cargo`, `make uninstall-cargo` | Install with `cargo install` into `~/.cargo/bin` |
 | `make install-skill` | Install the AI skill into `SKILL_DIR`, `~/.claude/skills/labels` by default |
 | `make release`, `make release VERSION=x.y.z` | Release the version in `Cargo.toml` or a new one. See [CI and releases](#ci-and-releases). |
+| `make publish-check`, `make publish` | Check or publish the crates on crates.io, by hand. See [CI and releases](#ci-and-releases). |
 | `make clean` | Remove build output and `out/` |
 
 ## How a run works
@@ -104,6 +105,15 @@ git push origin HEAD v0.2.0
 ```
 
 The tag runs [release.yml](https://github.com/claudiosanches/peelbit/blob/main/.github/workflows/release.yml). It stops unless the tag matches the version in `Cargo.toml` and the changelog has entries for it. It builds peelbit for Linux on x86_64 and ARM64, macOS on Apple silicon and Intel, and Windows on x86_64, and publishes a GitHub release with the version's changelog entries as its notes. Each archive holds the binary, the man page, completion scripts and the changelog.
+
+Publishing to crates.io is done by hand, after the release is tagged. Log in once with `cargo login` and a token from [crates.io](https://crates.io/settings/tokens), then, on the release commit:
+
+```
+make publish-check
+make publish
+```
+
+`make publish-check` packages and builds the four crates as crates.io would, without uploading. `make publish` stops unless `HEAD` is tagged with the version in `Cargo.toml`, then uploads `peelbit-protocol`, `peelbit-niimbot`, `peelbit-render` and `peelbit`, in that order, since each needs the ones before it. A version cannot be replaced once published, only yanked.
 
 ## Adding things
 
