@@ -4,6 +4,8 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
 ### Added
 
 - Label PNGs at the printer's exact resolution from TOML or Lua configs, with a preview and each item in its own file.
@@ -26,4 +28,5 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 - `--skill` and `make install-skill` for a self-contained AI assistant skill.
 - Release archives for Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/claudiosanches/peelbit/commits/main
+[Unreleased]: https://github.com/claudiosanches/peelbit/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/claudiosanches/peelbit/releases/tag/v0.1.0
