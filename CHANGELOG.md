@@ -4,6 +4,8 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-22
+
 ### Fixed
 
 - Links and pictures in the README on crates.io, which pointed inside the crate's folder and were broken.
@@ -44,7 +46,8 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 - `--skill` and `make install-skill` for a self-contained AI assistant skill.
 - Release archives for Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/claudiosanches/peelbit/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/claudiosanches/peelbit/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/claudiosanches/peelbit/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/claudiosanches/peelbit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/claudiosanches/peelbit/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/claudiosanches/peelbit/releases/tag/v0.1.0
