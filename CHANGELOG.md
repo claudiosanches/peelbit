@@ -4,6 +4,10 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- Release archives for every platform. The 0.1.0 release stopped before publishing because GitHub never ran its Apple silicon macOS build, so the Apple silicon archive is now built on an Intel Mac runner. 0.1.0 has no archives and is not on crates.io.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added
