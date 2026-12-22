@@ -27,13 +27,22 @@ Lengths are in millimeters and end in `_mm`. At 203 dpi, 1 mm is 8 dots. Every s
 
 | Preset | Label | Notes |
 | --- | --- | --- |
+| `niimbot-d110-22x12` | 22 x 12 mm, 176 x 96 dots | |
 | `niimbot-d110-30x12` | 30 x 12 mm, 240 x 96 dots | |
 | `niimbot-d110-40x12` | 40 x 12 mm, 320 x 96 dots | Room for a barcode |
 | `niimbot-d110-30x14` | 30 x 14 mm, 240 x 112 dots | 1 mm margin |
 | `niimbot-d110-30x14-transparent` | 30 x 14 mm, clear labels | 1 mm margin, `paper = "transparent"` |
+| `niimbot-d110-40x14` | 40 x 14 mm, 320 x 112 dots | 1 mm margin |
+| `niimbot-d110-40x14-transparent` | 40 x 14 mm, clear labels | 1 mm margin, `paper = "transparent"` |
+| `niimbot-d110-50x14` | 50 x 14 mm, 400 x 112 dots | 1 mm margin |
 | `niimbot-d110-28x14` | 28 x 14 mm, rounded corners | 1 mm margin |
+| `niimbot-d110-30x15` | 30 x 15 mm, 240 x 120 dots | 1.5 mm margin |
+| `niimbot-d110-50x15` | 50 x 15 mm, 400 x 120 dots | 1.5 mm margin |
+| `niimbot-b1-40x30` | 40 x 30 mm, 320 x 240 dots, B1 | Centered on the head |
+| `niimbot-b1-40x30-transparent` | 40 x 30 mm, clear labels, B1 | `paper = "transparent"` |
+| `niimbot-b1-50x30` | 50 x 30 mm, 400 x 240 dots, B1 | 1 mm margin |
 
-All are 203 dpi with a 12 mm print head. On a 14 mm label the head prints the middle 12 mm, so the 1 mm margin along each long edge stays blank. Use `guides = "lines"` there for cut marks, since `ticks` sit in that margin and get left out. `peelbit --list --json` gives the presets and the built-in pixel icon names.
+All are 203 dpi. The D110 presets have a 12 mm print head: on a 14 or 15 mm label it prints the middle 12 mm, so the margin along each long edge stays blank. The B1 presets have a 48 mm head: the 50 mm label keeps a 1 mm margin, and the 40 mm label prints centered. Use `guides = "lines"` there for cut marks, since `ticks` sit in that margin and get left out. `peelbit --list --json` gives the presets and the built-in pixel icon names.
 
 ## Config
 

@@ -23,6 +23,13 @@ width_mm = 40
 height_mm = 12
 margin_mm = 0.5
 
+[niimbot-d110-22x12]
+dpi = 203
+print_width_mm = 12
+width_mm = 22
+height_mm = 12
+margin_mm = 0.5
+
 # 14 mm rolls: the head prints the middle 12 mm, so the margin keeps 1 mm blank
 # along each long edge.
 [niimbot-d110-30x14]
@@ -40,6 +47,44 @@ height_mm = 14
 margin_mm = 1
 paper = "transparent"
 
+[niimbot-d110-40x14]
+dpi = 203
+print_width_mm = 12
+width_mm = 40
+height_mm = 14
+margin_mm = 1
+
+[niimbot-d110-40x14-transparent]
+dpi = 203
+print_width_mm = 12
+width_mm = 40
+height_mm = 14
+margin_mm = 1
+paper = "transparent"
+
+[niimbot-d110-50x14]
+dpi = 203
+print_width_mm = 12
+width_mm = 50
+height_mm = 14
+margin_mm = 1
+
+# 15 mm rolls: the head prints the middle 12 mm, so the margin keeps 1.5 mm
+# blank along each long edge.
+[niimbot-d110-30x15]
+dpi = 203
+print_width_mm = 12
+width_mm = 30
+height_mm = 15
+margin_mm = 1.5
+
+[niimbot-d110-50x15]
+dpi = 203
+print_width_mm = 12
+width_mm = 50
+height_mm = 15
+margin_mm = 1.5
+
 # Rounded corners: the 1 mm margin also clears corners up to about 3 mm radius.
 [niimbot-d110-28x14]
 dpi = 203
@@ -47,3 +92,29 @@ print_width_mm = 12
 width_mm = 28
 height_mm = 14
 margin_mm = 1
+
+# Niimbot B1: 203 dpi, 48 mm print head (384 dots), prints wide labels top
+# first. A 50 mm roll is wider than the head, so the 1 mm margin keeps the
+# edges blank.
+[niimbot-b1-50x30]
+dpi = 203
+print_width_mm = 48
+width_mm = 50
+height_mm = 30
+margin_mm = 1
+
+# 40 mm rolls are narrower than the head and print centered on it.
+[niimbot-b1-40x30]
+dpi = 203
+print_width_mm = 48
+width_mm = 40
+height_mm = 30
+margin_mm = 0.5
+
+[niimbot-b1-40x30-transparent]
+dpi = 203
+print_width_mm = 48
+width_mm = 40
+height_mm = 30
+margin_mm = 0.5
+paper = "transparent"

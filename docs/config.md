@@ -50,15 +50,26 @@ A preset name, or a table:
 
 | Preset | Size | dpi |
 | --- | --- | --- |
+| `niimbot-d110-22x12` | 22 x 12 mm, 176 x 96 dots | 203 |
 | `niimbot-d110-28x14` | 28 x 14 mm, 224 x 112 dots, rounded corners | 203 |
 | `niimbot-d110-30x12` | 30 x 12 mm, 240 x 96 dots | 203 |
 | `niimbot-d110-30x14` | 30 x 14 mm, 240 x 112 dots | 203 |
 | `niimbot-d110-30x14-transparent` | 30 x 14 mm, 240 x 112 dots, `paper = "transparent"` | 203 |
+| `niimbot-d110-30x15` | 30 x 15 mm, 240 x 120 dots | 203 |
 | `niimbot-d110-40x12` | 40 x 12 mm, 320 x 96 dots | 203 |
+| `niimbot-d110-40x14` | 40 x 14 mm, 320 x 112 dots | 203 |
+| `niimbot-d110-40x14-transparent` | 40 x 14 mm, 320 x 112 dots, `paper = "transparent"` | 203 |
+| `niimbot-d110-50x14` | 50 x 14 mm, 400 x 112 dots | 203 |
+| `niimbot-d110-50x15` | 50 x 15 mm, 400 x 120 dots | 203 |
+| `niimbot-b1-40x30` | 40 x 30 mm, 320 x 240 dots, centered on the B1's 48 mm head | 203 |
+| `niimbot-b1-40x30-transparent` | 40 x 30 mm, 320 x 240 dots, `paper = "transparent"` | 203 |
+| `niimbot-b1-50x30` | 50 x 30 mm, 400 x 240 dots, for the B1's 48 mm head | 203 |
 
 For a portrait label, swap the sides, as in `label = { preset = "niimbot-d110-30x14", width_mm = 14, height_mm = 30 }`. The files come out portrait, and `--print` feeds the label top first.
 
-A 14 mm label is wider than the D110's 12 mm head, which prints its middle 12 mm. The 14 mm presets set `margin_mm = 1`, so nothing is drawn in the 1 mm along each long edge, and cut guides stop there too. The same margin clears rounded corners up to about 3 mm radius. With a smaller margin, the label is drawn where the head cannot print: peelbit warns, and `--print` refuses a label with ink there.
+A 14 or 15 mm label is wider than the D110's 12 mm head, which prints its middle 12 mm. The 14 mm presets set `margin_mm = 1` and the 15 mm presets `margin_mm = 1.5`, so nothing is drawn along each long edge where the head cannot reach, and cut guides stop there too. The 1 mm margin also clears rounded corners up to about 3 mm radius. With a smaller margin, the label is drawn where the head cannot print: peelbit warns, and `--print` refuses a label with ink there.
+
+The B1's head is 48 mm. The 50 mm B1 presets keep `margin_mm = 1` for the same reason, and 40 mm labels print centered on the head.
 
 ## items
 
