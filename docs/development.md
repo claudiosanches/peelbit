@@ -58,7 +58,7 @@ The Cargo workspace splits into four crates under `crates/`:
 | `peelbit` | `user.rs` | User config file (`config.toml`), named printers, defaults and custom presets |
 | `peelbit` | `select.rs` | The label lists of `--labels` |
 
-The built-in presets, pixel icons and pixel font are in [assets](https://github.com/claudiosanches/peelbit/tree/main/assets) and compiled into the binary.
+The built-in presets, pixel icons and pixel font are in [crates/peelbit-render/assets](https://github.com/claudiosanches/peelbit/tree/main/crates/peelbit-render/assets) and compiled into the binary.
 
 ## Conventions
 
@@ -108,7 +108,7 @@ The tag runs [release.yml](https://github.com/claudiosanches/peelbit/blob/main/.
 ## Adding things
 
 - **Anything a user would notice:** add a line under Unreleased in [CHANGELOG.md](https://github.com/claudiosanches/peelbit/blob/main/CHANGELOG.md).
-- **A preset:** add a table to [presets.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/presets.toml), and a row to the presets tables in [config.md](config.md#label) and [skill.md](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit/assets/skill.md).
+- **A preset:** add a table to [presets.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/presets.toml), with the printer's `feed` and head width, and a row to the presets tables in [config.md](config.md#label) and [skill.md](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit/assets/skill.md).
 - **A pixel icon:** add a grid to [pixel-icons.toml](https://github.com/claudiosanches/peelbit/blob/main/crates/peelbit-render/assets/pixel-icons.toml). Name it after the Material Symbols icon it stands for, so switching `icons.source` keeps configs working. Keep it at 9 pixels or less, which a test checks.
 - **A pixel font glyph:** see [Pixel icons and fonts](pixel-art.md#fonts).
 - **A newer icon package:** change the version in `PACKAGES` in `npm.rs`, and its `sha512` to the hex of the `dist.integrity` that `https://registry.npmjs.org/NAME/VERSION` lists. Render the examples to check nothing moved.

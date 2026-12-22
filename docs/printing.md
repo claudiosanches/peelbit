@@ -125,6 +125,7 @@ Repeat `--print-png` for one label per file. Use `--labels` to select by input o
 | --- | --- |
 | `no printer given` | Pass `--printer`, or set `PEELBIT_PRINTER`. |
 | `Host is down` | The printer is off, out of range, or connected to a phone. Close the phone app, or turn Bluetooth off on the phone. |
+| `le-connection-abort-by-local` | The same over BLE: the printer is off, out of range, or connected to a phone. |
 | `Connection refused` | The address may be the Bluetooth Low Energy one. Try the other address, or pair first. |
 | `Permission denied` | For a serial device, your user cannot open it. Join the `dialout` group and log in again. |
 | `Bluetooth addresses work on Linux only` | On macOS and Windows, pass the printer's serial port. See [Find the printer](#find-the-printer). |
@@ -134,6 +135,7 @@ Repeat `--print-png` for one label per file. Use `--labels` to select by input o
 | `the ... takes paper gaps, transparent` | The label's `paper` is a roll the model does not take. |
 | `the loaded roll is transparent and the label sets paper gaps` | Use the preset for the loaded roll, or set `paper` in the config's `label` table. |
 | `the print head prints the middle ...` | The label has ink where the head cannot reach. Raise `margin_mm`. |
+| `the label is for a printer with feed top and the D110-M has feed left` | The label's preset is for another kind of printer, such as a B1 preset sent to a D110. Use a preset for the printer you print on. |
 | `the ... prints at 300 dpi` | Set `dpi` in the config's `label` table to the printer's resolution. |
 | `warning: unknown printer model` | peelbit does not know the model number, and printed with the D110's sequence. Check the result, and report the number. |
 | `warning: the roll's tag counted N labels left` | The roll may run out partway through the job. |
