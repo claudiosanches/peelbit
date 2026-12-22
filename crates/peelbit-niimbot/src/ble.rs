@@ -11,6 +11,7 @@ mod linux {
     use std::time::{Duration, Instant};
 
     use anyhow::{Context, Result, anyhow, bail};
+    use zbus::proxy::{Builder, CacheProperties};
     use zbus::{
         Connection, ObjectPath, OwnedFd as ZbusFd, OwnedObjectPath, OwnedVariant, Proxy, Variant,
     };
@@ -357,8 +358,16 @@ mod linux {
                 }
             };
 
-            let dev_proxy =
-                Proxy::new(&conn, "org.bluez", dev_path.as_str(), "org.bluez.Device1").await?;
+            // Without a property cache: the wait below blocks the thread, so a
+            // cached ServicesResolved would never see BlueZ's change signal and
+            // stay false until the timeout.
+            let dev_proxy = Builder::<Proxy<'_>>::new(&conn)
+                .destination("org.bluez")
+                .path(dev_path.as_str())
+                .interface("org.bluez.Device1")
+                .cache_properties(CacheProperties::No)
+                .build()
+                .await?;
             let connected: bool = dev_proxy
                 .get_property("Connected")
                 .await
