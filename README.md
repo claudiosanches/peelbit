@@ -28,7 +28,7 @@ Download a prebuilt archive for your platform and its `SHA256SUMS.txt` from [Git
 
 ### With cargo
 
-Needs Rust 1.89 or newer.
+Needs Rust 1.89 or newer, and on Linux a C compiler such as `gcc`.
 
 ```
 cargo install --locked peelbit
@@ -38,7 +38,7 @@ This installs only the binary, into `~/.cargo/bin`. `peelbit --man` and `peelbit
 
 ### Build from source
 
-Needs Rust 1.89 or newer.
+Needs Rust 1.89 or newer, `make`, and on Linux a C compiler such as `gcc`.
 
 ```
 git clone https://github.com/claudiosanches/peelbit.git

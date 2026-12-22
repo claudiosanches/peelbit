@@ -19,7 +19,7 @@ peelbit [OPTIONS] [CONFIG]
 | `--label PRESET` | Label size, resolution and paper preset for `--print-png`. If omitted, use the default label from the user config. |
 | `--labels LIST` | With `--print` or `--print-png`, print only these labels, in this order. Labels count from 1: `3`, `1,4-9`, or `6-` for 6 to the last. |
 | `--printer DEVICE` | The printer: a configured name from `config.toml`, a Bluetooth address such as `AA:BB:CC:DD:EE:FF` (classic or BLE on Linux, optionally prefixed with `bt:` or `ble:`), or a serial port such as `/dev/ttyACM0` or `COM4`. Defaults to `$PEELBIT_PRINTER`, then `config.toml`. |
-| `--density N` | Print darkness, 1 to 5. Overrides per-printer and global `density` in `config.toml`, else defaults to the printer's own: 2 on a D110 (1 to 3), 3 on a D110-M (1 to 5). |
+| `--density N` | Print darkness, 1 to 5. Overrides per-printer and global `density` in `config.toml`, else defaults to the printer's own: 2 on a D110 (1 to 3), 3 on a D110-M or B1 (1 to 5). |
 | `--printer-info` | Show the printer's model, battery, firmware and loaded roll, then exit. Uses no label. |
 | `--printers` | Show configured printers, defaults and the user config file path (`~/.config/peelbit/config.toml`), then exit. |
 | `--save-printer NAME` | Save or update a named printer in the user config file (with `--printer DEVICE`, optional `--density N` and `--default`), then exit. |

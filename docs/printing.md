@@ -100,7 +100,7 @@ peelbit writes the files as usual, then sends the labels as one print job, one p
 
 - `--labels` prints only some of them, in the order given. Labels count from 1, as in `label-1.png`: `--labels 3`, `--labels 1,4-9`, or `--labels 6-` for 6 to the last. `--labels 1` prints a test label before a batch.
 
-- `--density` sets the darkness, within the model's range: 1 to 3 on a D110 (2 by default), 1 to 5 on a D110-M (3 by default). Without it, the model's default is used. Raise it if thin lines come out faint.
+- `--density` sets the darkness, within the model's range: 1 to 3 on a D110 (2 by default), 1 to 5 on a D110-M or B1 (3 by default). Without it, the model's default is used. Raise it if thin lines come out faint.
 - On printers for narrow labels, such as the D110, the head runs across the label's short side. A label longer than the head is turned a quarter clockwise, so its left edge comes out first. Printers for wide labels, such as the B1, print labels as drawn, top first. The presets say which kind they are for, with `feed`, and peelbit refuses to send a label to the other kind.
 - A portrait label, drawn with a preset's width and height swapped, is turned a quarter clockwise on either kind, so it fits the roll.
 - The head width comes from the label's `print_width_mm`. Without it, the head is taken to be as wide as the label's side across it: the short side on a narrow-label printer, or the roll's width on a wide-label printer. A label narrower than the head is centered on it.

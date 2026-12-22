@@ -16,6 +16,8 @@ Download the archive for your system and `SHA256SUMS.txt` from the same release 
 | macOS (Intel) | `x86_64-apple-darwin.tar.gz` |
 | Windows x86-64 | `x86_64-pc-windows-msvc.zip` |
 
+The Linux archives need glibc 2.39 or newer, as on Ubuntu 24.04, Debian 13 or Fedora 40 and later. On an older system, install with cargo instead.
+
 Before extracting the archive, run the command for your system with `ARCHIVE` replaced by the downloaded filename. Compare the result with the SHA-256 hash for that filename in `SHA256SUMS.txt`.
 
 - Linux: `sha256sum ARCHIVE`
@@ -24,9 +26,11 @@ Before extracting the archive, run the command for your system with `ARCHIVE` re
 
 If the hashes match, extract the archive and move `peelbit` (`peelbit.exe` on Windows) to a directory on your `PATH`. The archive also includes the man page, shell completions and `THIRD-PARTY-LICENSES.txt`.
 
+The binaries are not signed. If macOS refuses to open `peelbit` because it cannot check it, remove the download's quarantine flag: `xattr -d com.apple.quarantine peelbit`.
+
 ### With cargo
 
-With Rust 1.89 or newer, install the latest release from [crates.io](https://crates.io/crates/peelbit):
+With Rust 1.89 or newer, and on Linux a C compiler such as `gcc`, install the latest release from [crates.io](https://crates.io/crates/peelbit):
 
 ```
 cargo install --locked peelbit
@@ -36,7 +40,7 @@ This puts only the binary in `~/.cargo/bin`. Run the same command to update it, 
 
 ### Build from source
 
-Building from source needs Rust 1.89 or newer and `make`.
+Building from source needs Rust 1.89 or newer, `make`, and on Linux a C compiler such as `gcc`.
 
 ```
 git clone https://github.com/claudiosanches/peelbit.git
