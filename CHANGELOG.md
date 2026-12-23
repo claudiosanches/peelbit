@@ -4,6 +4,8 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-22
+
 ### Fixed
 
 - The Linux x86-64 archive runs on glibc 2.39 and newer again, such as Ubuntu 24.04 and Debian 13. The 0.1.3 one needed glibc 2.43.
@@ -50,7 +52,8 @@ All notable changes to peelbit are listed here. The format follows [Keep a Chang
 - `--skill` and `make install-skill` for a self-contained AI assistant skill.
 - Release archives for Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/claudiosanches/peelbit/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/claudiosanches/peelbit/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/claudiosanches/peelbit/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/claudiosanches/peelbit/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/claudiosanches/peelbit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/claudiosanches/peelbit/compare/v0.1.0...v0.1.1
