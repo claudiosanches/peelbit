@@ -12,7 +12,7 @@ The PNG has one pixel per printer dot, so at the label's exact size nothing gets
 
 ## From the terminal
 
-`--print` sends the labels straight to a Niimbot printer, over classic Bluetooth, Bluetooth Low Energy (BLE), or a USB serial port. On Linux, peelbit connects to a Bluetooth address over classic Bluetooth (RFCOMM) or BLE (via BlueZ). On macOS and Windows, the system makes a serial port for a paired printer, and peelbit uses that. It asks the printer for its model and protocol version first, then uses that model's print sequence, density range and resolution, as documented by the [NiimBlue project](https://printers.niim.blue).
+`--print` sends the labels straight to a Niimbot printer, over classic Bluetooth, Bluetooth Low Energy (BLE), or a USB serial port. On Linux, peelbit connects to a Bluetooth address over classic Bluetooth (RFCOMM) or BLE (via BlueZ). It asks the printer for its model and protocol version first, then uses that model's print sequence, density range and resolution, as documented by the [NiimBlue project](https://printers.niim.blue).
 
 Printing has been verified on a D110-M and a B1, both over BLE. Other models are not verified on hardware yet, so start with `--printer-info`, which uses no label, and print one label with `--labels 1` before a batch.
 
@@ -38,11 +38,6 @@ bluetoothctl pair AA:BB:CC:DD:EE:FF
 ```
 
 A printer connected by USB may show up as a serial device such as `/dev/ttyACM0`. Pass that path instead of an address. Opening it needs permission on the device, which usually means being in the `dialout` group, or `uucp` on Arch.
-
-On macOS and Windows, pair the printer in the system's Bluetooth settings, then find its serial port:
-
-- **macOS:** `ls /dev/cu.*` lists ports such as `/dev/cu.D110-XXXX`. Use the `cu.` port, since a `tty.` port waits for a carrier signal the printer does not send.
-- **Windows:** Device Manager lists it under "Ports (COM & LPT)" as "Standard Serial over Bluetooth link (COM4)". Paired printers often get two ports: use the outgoing one, listed in Bluetooth settings under "More Bluetooth settings", then "COM Ports". Pass the port name, such as `COM4`.
 
 ### Check the connection
 
@@ -128,7 +123,6 @@ Repeat `--print-png` for one label per file. Use `--labels` to select by input o
 | `le-connection-abort-by-local` | The same over BLE: the printer is off, out of range, or connected to a phone. |
 | `Connection refused` | The address may be the Bluetooth Low Energy one. Try the other address, or pair first. |
 | `Permission denied` | For a serial device, your user cannot open it. Join the `dialout` group and log in again. |
-| `Bluetooth addresses work on Linux only` | On macOS and Windows, pass the printer's serial port. See [Find the printer](#find-the-printer). |
 | `no reply from the printer` | Connected, but the printer did not answer. It may be a model that speaks another version of the protocol. |
 | `peelbit cannot print on the ... yet` | The model needs a print sequence peelbit does not have. See [Models](#models). |
 | `the ... takes density 1 to 3` | Pass a lower `--density`. |
