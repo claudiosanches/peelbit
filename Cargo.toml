@@ -27,7 +27,7 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 clap_complete = "4.6.12"
 clap_mangen = "0.3.4"
 csv = "1.4.0"
-datamatrix = "0.3.3"
+datamatrix = "0.4.1"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 libc = "0.2.191"
 mlua = { version = "0.12.3", features = ["lua54", "vendored", "serialize"] }
